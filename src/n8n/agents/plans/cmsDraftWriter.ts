@@ -307,7 +307,30 @@ const assertDraftMatchesBinding = (
   }
 }
 
-const validateDraftFields = (
+const normalizeLinkRow = (row: Record<string, unknown>, fields: unknown, path: string) => {
+  if (!Array.isArray(fields)) return
+  const group = fields.find(
+    (field) => isPlainObject(field) && field.name === 'link' && field.type === 'group',
+  )
+  const groupFields = group?.fields
+  if (!Array.isArray(groupFields)) return
+
+  const linkFields = ['type', 'newTab', 'reference', 'url', 'label', 'appearance'].filter(
+    (name) =>
+      Object.hasOwn(row, name) &&
+      groupFields.some((field) => isPlainObject(field) && field.name === name) &&
+      !fields.some((field) => isPlainObject(field) && field.name === name),
+  )
+  if (!linkFields.length) return
+  if (Object.hasOwn(row, 'link')) {
+    throw new APIError(`Link row "${path}" must put its link fields inside the link object.`, 400)
+  }
+
+  row.link = Object.fromEntries(linkFields.map((name) => [name, row[name]]))
+  for (const name of linkFields) delete row[name]
+}
+
+const prepareDraftFields = (
   document: Record<string, unknown>,
   fields: unknown,
   blocks: unknown,
@@ -337,22 +360,26 @@ const validateDraftFields = (
     }
 
     if (isPlainObject(value)) {
-      validateDraftFields(value, field.fields, blocks, mediaRequestPaths, placeholderPaths, path)
+      prepareDraftFields(value, field.fields, blocks, mediaRequestPaths, placeholderPaths, path)
     }
 
     if (Array.isArray(value) && (field.type === 'array' || field.type === 'blocks')) {
       for (const [index, row] of value.entries()) {
         if (!isPlainObject(row)) continue
+        const rowPath = `${path}.${index}`
+        if (field.type === 'array' && field.name === 'links') {
+          normalizeLinkRow(row, field.fields, rowPath)
+        }
         const block = field.type === 'blocks' && Array.isArray(blocks)
           ? blocks.find((candidate) => isPlainObject(candidate) && candidate.slug === row.blockType)
           : undefined
-        validateDraftFields(
+        prepareDraftFields(
           row,
           block?.fields ?? field.fields,
           blocks,
           mediaRequestPaths,
           placeholderPaths,
-          `${path}.${index}`,
+          rowPath,
         )
       }
     }
@@ -377,7 +404,7 @@ const validateDraftDocumentAgainstSite = ({
 
   const mediaRequestPaths = new Set(mediaRequests?.map(({ targetFieldPath }) => targetFieldPath))
   const placeholderPaths: string[] = []
-  validateDraftFields(
+  prepareDraftFields(
     document,
     collectionSchema.fields,
     collectionSchema.blocks,
@@ -975,7 +1002,7 @@ export const writeCMSDraftFromTaskOutput = async ({
   if (!binding) throw new APIError('CMS draft output binding is required.', 400)
   assertDraftMatchesBinding(binding, draft)
   const site = await loadPayloadSite({ idOrSlug: draft.target.payloadSite, req })
-  const document = { ...draft.document }
+  const document = structuredClone(draft.document)
   const payloadSiteID = String(site.id)
   const attemptedAt = new Date().toISOString()
   let remoteWriteCompleted = false
@@ -983,16 +1010,16 @@ export const writeCMSDraftFromTaskOutput = async ({
 
   try {
     assertSiteCanWrite(site, draft.target.collection)
-    validateDraftDocumentAgainstBinding({
-      binding,
-      document,
-      mediaRequests: draft.mediaRequests,
-    })
     validateDraftDocumentAgainstSite({
       collection: draft.target.collection,
       document,
       mediaRequests: draft.mediaRequests,
       site,
+    })
+    validateDraftDocumentAgainstBinding({
+      binding,
+      document,
+      mediaRequests: draft.mediaRequests,
     })
     await resolveRelationshipValues({
       binding,

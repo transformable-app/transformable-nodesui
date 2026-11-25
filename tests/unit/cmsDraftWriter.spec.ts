@@ -185,6 +185,48 @@ describe('cms-draft remote writer', () => {
     expect(mockedWriteDraftDocument).not.toHaveBeenCalled()
   })
 
+  it('wraps generated CTA links before allowlist validation and posting', async () => {
+    const req = makeReq(makeSite({
+      fieldAllowlists: [{ collection: 'pages', paths: ['layout', 'layout.*.blockType', 'layout.*.links.*.link'] }],
+      schemaProfile: {
+        collections: [{
+          slug: 'pages',
+          fields: [{ name: 'layout', type: 'blocks' }],
+          blocks: [{
+            slug: 'cta',
+            fields: [{
+              name: 'links',
+              type: 'array',
+              fields: [{
+                name: 'link',
+                type: 'group',
+                fields: [{ name: 'type' }, { name: 'url' }, { name: 'label' }],
+              }],
+            }],
+          }],
+        }],
+      },
+    }))
+    const flat = { type: 'custom', url: 'https://example.com/start', label: 'Get started' }
+    const nested = { link: { type: 'custom', url: 'https://example.com/docs', label: 'Docs' } }
+    const document = { layout: [{ blockType: 'cta', links: [flat, nested] }] }
+    const allowedFields = ['layout', 'layout.*.blockType', 'layout.*.links.*.link']
+
+    await writeCMSDraftFromTaskOutput({
+      output: output({ document }),
+      outputBinding: { ...targetOnlyOutputBinding, allowedFields },
+      req: req as never,
+      runID: 'run-1',
+    })
+
+    expect(mockedWriteDraftDocument).toHaveBeenCalledWith(expect.objectContaining({
+      data: { layout: [{ blockType: 'cta', links: [{ link: flat }, nested] }] },
+    }))
+    expect(document.layout[0].links[0]).toEqual({
+      type: 'custom', url: 'https://example.com/start', label: 'Get started',
+    })
+  })
+
   it('writes a remote draft and records reviewable admin and preview URLs', async () => {
     const req = makeReq(makeSite())
 
