@@ -19,7 +19,7 @@ allowBuilds:
   unrs-resolver: true
 
 patchedDependencies:
-  '@payloadcms/graphql@3.94.1': patches/@payloadcms__graphql@3.94.1.patch
+  '@payloadcms/graphql@3.94.2': patches/@payloadcms__graphql@3.94.2.patch
   # Adapt copyfiles to the glob promise API.
   copyfiles@2.4.1: patches/copyfiles@2.4.1.patch
   # Preserve structured validation errors with the security override to Zod 4.
@@ -61,8 +61,8 @@ overrides:
   lodash: '>=4.18.0'
   serialize-javascript: '>=7.0.5'
   mongoose: '8.24.7'
-  postcss: '8.5.25'
-  sharp: '0.35.5'
+  postcss: '8.5.34'
+  sharp: '0.35.6'
   fast-xml-builder: '>=1.1.7'
   vite: '7.3.7'
   happy-dom: '21.0.4'
