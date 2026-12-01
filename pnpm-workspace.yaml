@@ -28,6 +28,7 @@ patchedDependencies:
   braces@3.0.3: patches/braces@3.0.3.patch
 
 overrides:
+  cross-spawn: '7.1.1'
   file-type: '21.3.4'
   fast-xml-parser: '>=5.7.0'
   rollup: '^4.64.5'
