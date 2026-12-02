@@ -45,7 +45,14 @@ type CMSDraftMediaRequest = {
 }
 
 const placeholderMediaID =
-  /^media-(?:(?:sample|placeholder)(?:-|$)|[a-z0-9-]+-placeholder$)|^media_[a-z0-9]+(?:_[a-z0-9]+)*_0\d+$/i
+  /^media-(?:(?:sample|placeholder)(?:-|$)|[a-z0-9-]+-placeholder$)|^media_[a-z0-9]+(?:_[a-z0-9]+)*_\d+$/i
+
+type DraftFieldIssues = {
+  placeholderPaths: string[]
+  unsupportedBlockFieldPaths: string[]
+}
+
+const blockMetadataFields = new Set(['blockType', 'blockName', 'id'])
 
 type CMSDraftOutputBinding = {
   allowedBlocks?: string[]
@@ -336,7 +343,7 @@ const prepareDraftFields = (
   fields: unknown,
   blocks: unknown,
   mediaRequestPaths: Set<string>,
-  placeholderPaths: string[],
+  issues: DraftFieldIssues,
   prefix = '',
 ) => {
   if (!Array.isArray(fields)) return
@@ -353,15 +360,15 @@ const prepareDraftFields = (
     if (field.type === 'upload' && !mediaRequestPaths.has(path)) {
       const entries = Array.isArray(value) ? value : [value]
       if (entries.some((entry) => {
-        const id = isPlainObject(entry) ? entry.value : entry
-        return typeof id === 'string' && placeholderMediaID.test(id)
+        const id = getRelationshipID(entry) ?? (isPlainObject(entry) ? getRelationshipID(entry.value) : null)
+        return id !== null && placeholderMediaID.test(id.trim())
       })) {
-        placeholderPaths.push(path)
+        issues.placeholderPaths.push(path)
       }
     }
 
     if (isPlainObject(value)) {
-      prepareDraftFields(value, field.fields, blocks, mediaRequestPaths, placeholderPaths, path)
+      prepareDraftFields(value, field.fields, blocks, mediaRequestPaths, issues, path)
     }
 
     if (Array.isArray(value) && (field.type === 'array' || field.type === 'blocks')) {
@@ -374,12 +381,21 @@ const prepareDraftFields = (
         const block = field.type === 'blocks' && Array.isArray(blocks)
           ? blocks.find((candidate) => isPlainObject(candidate) && candidate.slug === row.blockType)
           : undefined
+        const blockFields = block?.fields
+        if (Array.isArray(field.blockSlugs) && Array.isArray(blockFields)) {
+          const fieldNames = new Set(blockFields.filter(isPlainObject).map(({ name }) => name))
+          for (const name of Object.keys(row)) {
+            if (!blockMetadataFields.has(name) && !fieldNames.has(name)) {
+              issues.unsupportedBlockFieldPaths.push(`${rowPath}.${name}`)
+            }
+          }
+        }
         prepareDraftFields(
           row,
-          block?.fields ?? field.fields,
+          blockFields ?? field.fields,
           blocks,
           mediaRequestPaths,
-          placeholderPaths,
+          issues,
           rowPath,
         )
       }
@@ -404,20 +420,26 @@ const validateDraftDocumentAgainstSite = ({
   }
 
   const mediaRequestPaths = new Set(mediaRequests?.map(({ targetFieldPath }) => targetFieldPath))
-  const placeholderPaths: string[] = []
+  const issues: DraftFieldIssues = { placeholderPaths: [], unsupportedBlockFieldPaths: [] }
   prepareDraftFields(
     document,
     collectionSchema.fields,
     collectionSchema.blocks,
     mediaRequestPaths,
-    placeholderPaths,
+    issues,
   )
-  if (placeholderPaths.length) {
-    throw new APIError(
-      `Placeholder media IDs in ${placeholderPaths.join(', ')}. Use existing target-site media IDs, supply media requests with real sources, or omit optional uploads.`,
-      400,
+  const messages: string[] = []
+  if (issues.placeholderPaths.length) {
+    messages.push(
+      `Placeholder media IDs in ${issues.placeholderPaths.join(', ')}. Use existing target-site media IDs, supply media requests with real sources, or omit optional uploads.`,
     )
   }
+  if (issues.unsupportedBlockFieldPaths.length) {
+    messages.push(
+      `Fields outside the selected block schema: ${issues.unsupportedBlockFieldPaths.join(', ')}. Use only the fields defined for each block type.`,
+    )
+  }
+  if (messages.length) throw new APIError(messages.join(' '), 400)
 
   const allowedPaths = getFieldAllowlist(site, collection)
   if (allowedPaths.length > 0) {

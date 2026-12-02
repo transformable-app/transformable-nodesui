@@ -1,3 +1,4 @@
+import { APIError } from 'payload'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PayloadSite } from '@/payload-types'
@@ -311,6 +312,62 @@ describe('cms-draft remote writer', () => {
       retryable: true,
     })
     expect(mockedWriteDraftDocument).not.toHaveBeenCalled()
+  })
+
+  it('reports wrapped placeholder uploads and fields from the wrong block before posting', async () => {
+    const req = makeReq(makeSite({
+      fieldAllowlists: [],
+      schemaProfile: {
+        collections: [{
+          slug: 'pages',
+          fields: [
+            { name: 'layout', type: 'blocks', blockSlugs: ['heroSlider', 'cta', 'columns'] },
+            { name: 'meta', type: 'group', fields: [{ name: 'image', type: 'upload' }] },
+          ],
+          blocks: [
+            { slug: 'heroSlider', fields: [{ name: 'slides', type: 'array' }] },
+            { slug: 'cta', fields: [{ name: 'backgroundImage', type: 'upload' }] },
+            { slug: 'columns', fields: [{ name: 'items', type: 'array' }] },
+          ],
+        }],
+      },
+    }))
+
+    await expect(writeCMSDraftFromTaskOutput({
+      output: output({
+        document: {
+          layout: [
+            { blockType: 'heroSlider', logos: [{ logo: { id: 'media_hero_logo_1' } }] },
+            { blockType: 'cta', backgroundImage: { id: 'media_cta_bg_1' }, blockName: 'CTA' },
+            { blockType: 'columns', columns: [{ size: 'oneThird' }] },
+          ],
+          meta: { image: { id: 'media_meta_1' } },
+        },
+      }),
+      outputBinding: targetOnlyOutputBinding,
+      req: req as never,
+      runID: 'run-1',
+    })).rejects.toMatchObject({
+      message: expect.stringMatching(
+        /Placeholder media IDs in layout\.1\.backgroundImage, meta\.image\..*Fields outside the selected block schema: layout\.0\.logos, layout\.2\.columns\./,
+      ),
+      retryable: true,
+    })
+    expect(mockedWriteDraftDocument).not.toHaveBeenCalled()
+  })
+
+  it('treats an HTTP 500 after a create is sent as non-retryable', async () => {
+    const req = makeReq(makeSite())
+    const message = 'Payload site draft write failed with 500.'
+    mockedWriteDraftDocument.mockRejectedValueOnce(new APIError(message, 500))
+
+    await expect(writeCMSDraftFromTaskOutput({
+      output: output(),
+      outputBinding,
+      req: req as never,
+      runID: 'run-1',
+    })).rejects.toMatchObject({ message, retryable: false })
+    expect(mockedWriteDraftDocument).toHaveBeenCalledTimes(1)
   })
 
   it('fetches allowed media URLs, uploads media, and writes the uploaded media id into the document', async () => {
