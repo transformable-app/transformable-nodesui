@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/utilities/ui'
+import { getResponseError } from '@/utilities/getResponseError'
 
 type AgentOption = {
   id: string
@@ -207,8 +208,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
         headers: { 'content-type': 'application/json' },
         method: 'POST',
       })
-      const data = (await response.json()) as { error?: string }
-      if (!response.ok) throw new Error(data.error || 'Could not resolve approval.')
+      const data: unknown = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(getResponseError(data, `Could not resolve approval (HTTP ${response.status}).`))
       void loadTasks(plan.id)
     } catch (approvalError) {
       setError(approvalError instanceof Error ? approvalError.message : 'Could not resolve approval.')

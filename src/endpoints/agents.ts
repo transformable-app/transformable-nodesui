@@ -29,6 +29,10 @@ const handleAgentError = (error: unknown): Response => {
     return Response.json({ error: error.message, code: error.code }, { status: error.status })
   }
 
+  if (error instanceof APIError && error.isPublic) {
+    return Response.json({ error: error.message }, { status: error.status })
+  }
+
   throw error
 }
 

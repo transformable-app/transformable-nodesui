@@ -16,6 +16,19 @@ const readJSON = async (response: Response) => {
   }
 }
 
+const getValidationFieldPaths = (body: unknown): string[] => {
+  if (!body || typeof body !== 'object' || !('errors' in body) || !Array.isArray(body.errors)) return []
+  return body.errors.flatMap((error) =>
+    Array.isArray(error?.data?.errors)
+      ? error.data.errors
+          .map((field: { path?: unknown } | null) => field?.path)
+          .filter((path: unknown): path is string =>
+            typeof path === 'string' && /^[\w.[\]-]{1,160}$/.test(path),
+          )
+      : [],
+  ).slice(0, 10)
+}
+
 export const fetchSchemaProfile = async (site: PayloadSiteConfig) => {
   const endpoint = buildPayloadSiteEndpoint({
     baseURL: site.baseURL,
@@ -104,18 +117,7 @@ export const writeDraftDocument = async ({
     }
 
     const body = await readJSON(response).catch(() => null)
-    const fieldPaths =
-      body && typeof body === 'object' && 'errors' in body && Array.isArray(body.errors)
-        ? body.errors.flatMap((error) =>
-            Array.isArray(error?.data?.errors)
-              ? error.data.errors
-                  .map((field: { path?: unknown }) => field?.path)
-                  .filter((path: unknown): path is string =>
-                    typeof path === 'string' && /^[\w.[\]-]{1,160}$/.test(path),
-                  )
-              : [],
-          ).slice(0, 10)
-        : []
+    const fieldPaths = getValidationFieldPaths(body)
     const message =
       fieldPaths.length
         ? `${fallback} Invalid fields: ${fieldPaths.join(', ')}.`
@@ -158,15 +160,23 @@ export const publishDraftDocument = async ({
     method: 'PATCH',
   })
 
-  const body = await readJSON(response)
-
   if (!response.ok) {
-    const message =
-      body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
-        ? body.error
-        : `Payload site draft publish failed with ${response.status}.`
-    throw new APIError(message, response.status)
+    const fallback = `Payload site draft publish failed with ${response.status}.`
+    // Surface only our own diagnostics, never an upstream exception or HTML error page.
+    if (response.status >= 500) {
+      throw new APIError(`${fallback} Check the target Payload server logs for the failed request.`, response.status, null, true)
+    }
+    const errorBody = await readJSON(response).catch(() => null)
+    const fieldPaths = getValidationFieldPaths(errorBody)
+    const message = fieldPaths.length
+      ? `${fallback} Invalid fields: ${fieldPaths.join(', ')}. Edit the remote draft and request publish approval again.`
+      : response.status === 401 || response.status === 403
+        ? `${fallback} Check the target site's API key and publish permissions.`
+        : `${fallback} Review the remote draft in the target Payload admin before requesting publish approval again.`
+    throw new APIError(message, response.status, null, true)
   }
+
+  const body = await readJSON(response)
 
   if (!body || typeof body !== 'object') {
     throw new APIError('Payload site draft publish returned an empty response.', 502)

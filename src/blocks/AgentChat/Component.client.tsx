@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
+import { getResponseError } from '@/utilities/getResponseError'
 
 type AgentSummary = {
   adminWorkflowURL?: string | null
@@ -359,20 +360,24 @@ export function AgentChatClient({ agent, description, title }: Props) {
 
   const resolveApproval = async (approvalID: string, approved: boolean) => {
     setError(null)
-    const response = await fetch(`/api/agent-approvals/${approvalID}/resolve`, {
-      body: JSON.stringify({ approved }),
-      headers: { 'content-type': 'application/json' },
-      method: 'POST',
-    })
-    const data = (await response.json().catch(() => ({}))) as { error?: string }
+    try {
+      const response = await fetch(`/api/agent-approvals/${approvalID}/resolve`, {
+        body: JSON.stringify({ approved }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+      })
+      const data: unknown = await response.json().catch(() => null)
 
-    if (!response.ok) {
-      setError(data.error || 'Could not resolve approval.')
-      return
+      if (!response.ok) {
+        setError(getResponseError(data, `Could not resolve approval (HTTP ${response.status}).`))
+        return
+      }
+
+      setApprovals((current) => current.filter((approval) => approval.id !== approvalID))
+      if (sessionID) void loadHistory(sessionID)
+    } catch {
+      setError('Could not reach the server to resolve approval. Check your connection and refresh the approval status.')
     }
-
-    setApprovals((current) => current.filter((approval) => approval.id !== approvalID))
-    if (sessionID) void loadHistory(sessionID)
   }
 
   const clearChat = () => {
