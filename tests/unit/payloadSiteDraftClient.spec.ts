@@ -23,6 +23,21 @@ describe('target Payload draft errors', () => {
     })
   })
 
+  it.each([
+    ['Value must be unique', 'slug (already in use)'],
+    ['This field is required.', 'slug (required)'],
+    ['Unexpected upstream details', 'slug'],
+  ])('reports a safe slug diagnostic for %s', async (message, diagnostic) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      errors: [{ data: { errors: [{ path: 'slug', message }] } }],
+    }, { status: 400 })))
+
+    await expect(writeDraft()).rejects.toMatchObject({
+      message: `Payload site draft write failed with 400. Invalid fields: ${diagnostic}.`,
+      status: 400,
+    })
+  })
+
   it('preserves a non-JSON server error status without exposing its body', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Internal exception', { status: 500 })))
 

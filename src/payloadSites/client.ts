@@ -16,15 +16,18 @@ const readJSON = async (response: Response) => {
   }
 }
 
-const getValidationFieldPaths = (body: unknown): string[] => {
+const getValidationFields = (body: unknown): { path: string; reason?: string }[] => {
   if (!body || typeof body !== 'object' || !('errors' in body) || !Array.isArray(body.errors)) return []
   return body.errors.flatMap((error) =>
     Array.isArray(error?.data?.errors)
-      ? error.data.errors
-          .map((field: { path?: unknown } | null) => field?.path)
-          .filter((path: unknown): path is string =>
-            typeof path === 'string' && /^[\w.[\]-]{1,160}$/.test(path),
-          )
+      ? error.data.errors.flatMap((field: { path?: unknown; message?: unknown } | null) => {
+          if (typeof field?.path !== 'string' || !/^[\w.[\]-]{1,160}$/.test(field.path)) return []
+          const reason =
+            field.message === 'Value must be unique' ? 'already in use' :
+            field.message === 'This field is required.' ? 'required' :
+            undefined
+          return [{ path: field.path, reason }]
+        })
       : [],
   ).slice(0, 10)
 }
@@ -117,10 +120,12 @@ export const writeDraftDocument = async ({
     }
 
     const body = await readJSON(response).catch(() => null)
-    const fieldPaths = getValidationFieldPaths(body)
+    const fields = getValidationFields(body).map(({ path, reason }) =>
+      reason ? `${path} (${reason})` : path,
+    )
     const message =
-      fieldPaths.length
-        ? `${fallback} Invalid fields: ${fieldPaths.join(', ')}.`
+      fields.length
+        ? `${fallback} Invalid fields: ${fields.join(', ')}.`
         : body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
         ? body.error
         : fallback
@@ -167,7 +172,7 @@ export const publishDraftDocument = async ({
       throw new APIError(`${fallback} Check the target Payload server logs for the failed request.`, response.status, null, true)
     }
     const errorBody = await readJSON(response).catch(() => null)
-    const fieldPaths = getValidationFieldPaths(errorBody)
+    const fieldPaths = getValidationFields(errorBody).map(({ path }) => path)
     const message = fieldPaths.length
       ? `${fallback} Invalid fields: ${fieldPaths.join(', ')}. Edit the remote draft and request publish approval again.`
       : response.status === 401 || response.status === 403

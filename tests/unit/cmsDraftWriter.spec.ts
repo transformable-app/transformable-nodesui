@@ -134,6 +134,17 @@ const targetOnlyOutputBinding = {
   payloadSite: 'primary',
 }
 
+const slugSchema = {
+  collections: [{
+    slug: 'pages',
+    fields: [
+      { name: 'generateSlug', type: 'checkbox' },
+      { name: 'slug', type: 'text', required: true },
+      { name: 'title', type: 'text' },
+    ],
+  }],
+}
+
 describe('cms-draft remote writer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -149,6 +160,38 @@ describe('cms-draft remote writer', () => {
     })
     mockedFindRemoteDocumentID.mockResolvedValue('category-1')
     mockedReadFile.mockResolvedValue(Buffer.from('image'))
+  })
+
+  it.each([
+    { name: 'generates the missing slug on create', document: { generateSlug: true }, expectedSlug: 'latest-self-hosting-apps' },
+    { name: 'keeps an explicit slug', document: { slug: 'custom-slug' }, expectedSlug: 'custom-slug' },
+    { name: 'honors an explicit opt-out', document: { generateSlug: false } },
+    { name: 'honors the binding allowlist', allowedFields: ['title'] },
+    { name: 'honors the site allowlist', siteAllowedFields: ['title'] },
+    { name: 'omits the slug on update', operation: 'update' },
+  ])('$name', async ({ document, expectedSlug, operation, allowedFields, siteAllowedFields }) => {
+    const site = makeSite({
+      fieldAllowlists: siteAllowedFields ? [{ collection: 'pages', paths: siteAllowedFields }] : [],
+      schemaProfile: slugSchema,
+    })
+    const draftDocument = { title: 'Latest Self-Hosting Apps', ...document }
+    await writeCMSDraftFromTaskOutput({
+      output: output({
+        document: draftDocument,
+        target: {
+          ...output().target,
+          ...(operation === 'update' ? { operation, id: 'remote-doc-1' } : {}),
+        },
+      }),
+      outputBinding: { ...targetOnlyOutputBinding, allowedFields },
+      req: makeReq(site) as never,
+      runID: 'run-1',
+    })
+
+    expect(mockedWriteDraftDocument.mock.calls[0][0].data).toEqual({
+      ...draftDocument,
+      ...(expectedSlug ? { slug: expectedSlug } : {}),
+    })
   })
 
   it('rejects an unwrapped Lexical root inside a block before posting the draft', async () => {

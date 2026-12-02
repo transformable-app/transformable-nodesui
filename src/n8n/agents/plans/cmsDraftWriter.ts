@@ -2,6 +2,7 @@ import { readFile } from 'fs/promises'
 import path from 'path'
 
 import { APIError, type PayloadRequest } from 'payload'
+import { slugify } from 'payload/shared'
 
 import { findRemoteDocumentID, uploadMediaDocument, writeDraftDocument } from '@/payloadSites/client'
 import type { AgentArtifact, Media, PayloadSite } from '@/payload-types'
@@ -239,6 +240,34 @@ const isPathAllowed = (path: string, allowedPaths: string[]) => {
         normalizedPath.startsWith(normalizedAllowedPath.slice(0, -2)))
     )
   })
+}
+
+const addCreateSlug = (
+  document: Record<string, unknown>,
+  site: PayloadSite,
+  binding: CMSDraftOutputBinding,
+) => {
+  if (document.slug !== undefined || document.generateSlug === false) return
+
+  const title = getString(document.title)
+  if (!title) return
+
+  const fields = getCollectionSchema(site, binding.collection)?.fields
+  if (!Array.isArray(fields)) return
+  const hasRequiredSlug = fields.some(
+    (field) => isPlainObject(field) && field.name === 'slug' && field.type === 'text' && field.required === true,
+  )
+  const hasSlugCheckbox = fields.some(
+    (field) => isPlainObject(field) && field.name === 'generateSlug' && field.type === 'checkbox',
+  )
+  if (!hasRequiredSlug || !hasSlugCheckbox) return
+
+  const sitePaths = getFieldAllowlist(site, binding.collection)
+  if (sitePaths.length && !isPathAllowed('slug', sitePaths)) return
+  if (binding.allowedFields?.length && !isPathAllowed('slug', binding.allowedFields)) return
+
+  const slug = slugify(title)
+  if (slug) document.slug = slug
 }
 
 const getStringArray = (value: unknown): string[] | undefined =>
@@ -1057,6 +1086,7 @@ export const writeCMSDraftFromTaskOutput = async ({
 
   try {
     assertSiteCanWrite(site, draft.target.collection)
+    if (draft.target.operation === 'create') addCreateSlug(document, site, binding)
     validateDraftDocumentAgainstSite({
       collection: draft.target.collection,
       document,
