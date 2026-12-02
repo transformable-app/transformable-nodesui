@@ -356,6 +356,74 @@ describe('cms-draft remote writer', () => {
     expect(mockedWriteDraftDocument).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { relationTo: 'media', upload: null },
+    { relationTo: 'media', value: null },
+    {},
+  ])('rejects malformed nested process uploads before posting: %j', async (backgroundImage) => {
+    const req = makeReq(makeSite({
+      fieldAllowlists: [],
+      schemaProfile: {
+        collections: [{
+          slug: 'pages',
+          fields: [{ name: 'layout', type: 'blocks', blockSlugs: ['process'] }],
+          blocks: [{
+            slug: 'process',
+            fields: [{
+              name: 'steps',
+              type: 'array',
+              fields: [{ name: 'backgroundImage', type: 'upload', relationTo: 'media' }],
+            }],
+          }],
+        }],
+      },
+    }))
+    const document = {
+      layout: [{ blockType: 'process', steps: Array.from({ length: 3 }, () => ({ backgroundImage })) }],
+    }
+
+    await expect(writeCMSDraftFromTaskOutput({
+      output: output({ document }),
+      outputBinding: targetOnlyOutputBinding,
+      req: req as never,
+      runID: 'run-1',
+    })).rejects.toMatchObject({
+      message: expect.stringContaining('Invalid upload values in layout.0.steps.0.backgroundImage, layout.0.steps.1.backgroundImage, layout.0.steps.2.backgroundImage.'),
+      retryable: true,
+    })
+    expect(mockedWriteDraftDocument).not.toHaveBeenCalled()
+    expect(req.payload.create).toHaveBeenCalledWith(expect.objectContaining({
+      collection: 'remote-draft-audits',
+      data: expect.objectContaining({ status: 'failed' }),
+    }))
+  })
+
+  it.each([
+    ['media', 'existing-id'],
+    ['media', 12],
+    ['media', { id: 'existing-id' }],
+    ['media', null],
+    ['media', undefined],
+    [['media', 'videos'], { relationTo: 'media', value: 'existing-id' }],
+    [['media', 'videos'], { relationTo: 'videos', value: { id: 'existing-id' } }],
+  ])('allows valid upload values for %j: %j', async (relationTo, image) => {
+    const req = makeReq(makeSite({
+      fieldAllowlists: [],
+      schemaProfile: { collections: [{
+        slug: 'pages',
+        fields: [{ name: 'image', type: 'upload', relationTo }],
+      }] },
+    }))
+
+    await writeCMSDraftFromTaskOutput({
+      output: output({ document: { image } }),
+      outputBinding: targetOnlyOutputBinding,
+      req: req as never,
+      runID: 'run-1',
+    })
+    expect(mockedWriteDraftDocument).toHaveBeenCalledWith(expect.objectContaining({ data: { image } }))
+  })
+
   it('treats an HTTP 500 after a create is sent as non-retryable', async () => {
     const req = makeReq(makeSite())
     const message = 'Payload site draft write failed with 500.'

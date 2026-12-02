@@ -48,6 +48,7 @@ const placeholderMediaID =
   /^media-(?:(?:sample|placeholder)(?:-|$)|[a-z0-9-]+-placeholder$)|^media_[a-z0-9]+(?:_[a-z0-9]+)*_\d+$/i
 
 type DraftFieldIssues = {
+  invalidUploadPaths: string[]
   placeholderPaths: string[]
   unsupportedBlockFieldPaths: string[]
 }
@@ -359,6 +360,20 @@ const prepareDraftFields = (
 
     if (field.type === 'upload' && !mediaRequestPaths.has(path)) {
       const entries = Array.isArray(value) ? value : [value]
+      const isID = (candidate: unknown) =>
+        (typeof candidate === 'string' && candidate.trim().length > 0) ||
+        (typeof candidate === 'number' && Number.isFinite(candidate))
+      if (entries.some((entry) => {
+        if (entry === undefined || entry === null) return false
+        if (Array.isArray(field.relationTo)) {
+          return !isPlainObject(entry) ||
+            !field.relationTo.includes(entry.relationTo) ||
+            !(isID(entry.value) || (isPlainObject(entry.value) && isID(entry.value.id)))
+        }
+        return !(isID(entry) || (isPlainObject(entry) && isID(entry.id)))
+      })) {
+        issues.invalidUploadPaths.push(path)
+      }
       if (entries.some((entry) => {
         const id = getRelationshipID(entry) ?? (isPlainObject(entry) ? getRelationshipID(entry.value) : null)
         return id !== null && placeholderMediaID.test(id.trim())
@@ -420,7 +435,11 @@ const validateDraftDocumentAgainstSite = ({
   }
 
   const mediaRequestPaths = new Set(mediaRequests?.map(({ targetFieldPath }) => targetFieldPath))
-  const issues: DraftFieldIssues = { placeholderPaths: [], unsupportedBlockFieldPaths: [] }
+  const issues: DraftFieldIssues = {
+    invalidUploadPaths: [],
+    placeholderPaths: [],
+    unsupportedBlockFieldPaths: [],
+  }
   prepareDraftFields(
     document,
     collectionSchema.fields,
@@ -437,6 +456,11 @@ const validateDraftDocumentAgainstSite = ({
   if (issues.unsupportedBlockFieldPaths.length) {
     messages.push(
       `Fields outside the selected block schema: ${issues.unsupportedBlockFieldPaths.join(', ')}. Use only the fields defined for each block type.`,
+    )
+  }
+  if (issues.invalidUploadPaths.length) {
+    messages.push(
+      `Invalid upload values in ${issues.invalidUploadPaths.join(', ')}. For uploads to a single collection, use an existing target-site media ID directly. For polymorphic uploads, use {"relationTo":"collection-slug","value":"existing-id"}. Omit optional uploads without an asset; never use {"relationTo":"media","upload":null}.`,
     )
   }
   if (messages.length) throw new APIError(messages.join(' '), 400)
