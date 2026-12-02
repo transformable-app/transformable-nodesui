@@ -451,11 +451,13 @@ const validateDraftDocumentAgainstSite = ({
   collection,
   document,
   mediaRequests,
+  operation,
   site,
 }: {
   collection: string
   document: Record<string, unknown>
   mediaRequests?: CMSDraftMediaRequest[]
+  operation: CMSDraftTarget['operation']
   site: PayloadSite
 }) => {
   const collectionSchema = getCollectionSchema(site, collection)
@@ -477,6 +479,21 @@ const validateDraftDocumentAgainstSite = ({
     issues,
   )
   const messages: string[] = []
+  const hero = document.hero
+  // The Profiles schema profile exposes required fields but omits Payload's conditional functions.
+  if (
+    site.slug === 'profiles' &&
+    collection === 'pages' &&
+    operation === 'create' &&
+    isPlainObject(hero) &&
+    (hero.type === 'highImpact' || hero.type === 'mediumImpact') &&
+    !mediaRequestPaths.has('hero.media') &&
+    (hero.media == null || (Array.isArray(hero.media) && hero.media.length === 0))
+  ) {
+    messages.push(
+      `Required upload hero.media is missing for hero.type "${hero.type}". Use an existing target-site media ID, add a media request targeting hero.media, or choose lowImpact if the task permits a text-only hero.`,
+    )
+  }
   if (issues.placeholderPaths.length) {
     messages.push(
       `Placeholder media IDs in ${issues.placeholderPaths.join(', ')}. Use existing target-site media IDs, supply media requests with real sources, or omit optional uploads.`,
@@ -1091,6 +1108,7 @@ export const writeCMSDraftFromTaskOutput = async ({
       collection: draft.target.collection,
       document,
       mediaRequests: draft.mediaRequests,
+      operation: draft.target.operation,
       site,
     })
     validateDraftDocumentAgainstBinding({

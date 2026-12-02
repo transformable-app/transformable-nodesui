@@ -145,6 +145,21 @@ const slugSchema = {
   }],
 }
 
+const profilesSite = () => makeSite({
+  fieldAllowlists: [],
+  schemaProfile: {
+    collections: [{
+      slug: 'pages',
+      fields: [{
+        name: 'hero',
+        type: 'group',
+        fields: [{ name: 'media', relationTo: 'media', required: true, type: 'upload' }],
+      }],
+    }],
+  },
+  slug: 'profiles',
+})
+
 describe('cms-draft remote writer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -319,6 +334,46 @@ describe('cms-draft remote writer', () => {
   })
 
   it.each([
+    ['mediumImpact', undefined],
+    ['highImpact', null],
+    ['mediumImpact', []],
+  ])('reports missing media on a new Profiles %s hero before posting', async (type, media) => {
+    const site = profilesSite()
+    await expect(writeCMSDraftFromTaskOutput({
+      output: {
+        target: { collection: 'pages', operation: 'create', payloadSite: site.slug },
+        document: { title: 'Managed Hosting', hero: { type, media } },
+      },
+      outputBinding: { collection: 'pages', payloadSite: site.slug },
+      req: makeReq(site) as never,
+      runID: 'run-1',
+    })).rejects.toMatchObject({
+      message: expect.stringContaining(`Required upload hero.media is missing for hero.type "${type}".`),
+      retryable: true,
+    })
+    expect(mockedWriteDraftDocument).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { type: 'lowImpact' },
+    { type: 'mediumImpact', media: '0123456789abcdef01234567' },
+  ])('allows a new Profiles hero with valid input %j', async (hero) => {
+    const site = profilesSite()
+    await writeCMSDraftFromTaskOutput({
+      output: {
+        target: { collection: 'pages', operation: 'create', payloadSite: site.slug },
+        document: { title: 'Managed Hosting', hero },
+      },
+      outputBinding: { collection: 'pages', payloadSite: site.slug },
+      req: makeReq(site) as never,
+      runID: 'run-1',
+    })
+    expect(mockedWriteDraftDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ hero }) }),
+    )
+  })
+
+  it.each([
     ['media-sample-hero-background', 'media-sample-block'],
     ['media_hero_bg_001', 'media_meta_001'],
     ['media-hero-placeholder', 'media-cta-bg-placeholder'],
@@ -482,7 +537,8 @@ describe('cms-draft remote writer', () => {
   })
 
   it('fetches allowed media URLs, uploads media, and writes the uploaded media id into the document', async () => {
-    const req = makeReq(makeSite())
+    const site = profilesSite()
+    const req = makeReq(site)
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(new Blob(['image'], { type: 'image/png' }), {
@@ -492,11 +548,11 @@ describe('cms-draft remote writer', () => {
     )
 
     await writeCMSDraftFromTaskOutput({
-      outputBinding,
+      outputBinding: { collection: 'pages', payloadSite: site.slug },
       output: output({
+        target: { collection: 'pages', operation: 'create', payloadSite: site.slug },
         document: {
-          hero: {},
-          layout: [{ blockType: 'content', heading: 'Draft heading' }],
+          hero: { type: 'mediumImpact' },
           title: 'Draft page',
         },
         mediaRequests: [
@@ -505,7 +561,7 @@ describe('cms-draft remote writer', () => {
             id: 'hero',
             purpose: 'block-asset',
             sourceURL: 'https://assets.test/hero.png',
-            targetFieldPath: 'hero.image',
+            targetFieldPath: 'hero.media',
           },
         ],
       }),
@@ -524,7 +580,7 @@ describe('cms-draft remote writer', () => {
     expect(mockedWriteDraftDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          hero: { image: 'media-1' },
+          hero: { media: 'media-1', type: 'mediumImpact' },
         }),
       }),
     )
