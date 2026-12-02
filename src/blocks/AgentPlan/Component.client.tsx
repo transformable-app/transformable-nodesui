@@ -3,6 +3,7 @@
 import { Check, Loader2, Pause, Play, RefreshCcw, Send, Square, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -53,6 +54,14 @@ type Props = {
   title?: string | null
   userID: string
 }
+
+const planObjectives = [
+  {
+    label: 'Generate CMS draft',
+    taskTitle: 'Draft content',
+    value: 'cms-draft',
+  },
+] as const
 
 const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'blocked', 'timed-out'])
 
@@ -106,9 +115,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
     [agentID, agents],
   )
   const [collection, setCollection] = useState(initialTarget.collection)
-  const [planTitle, setPlanTitle] = useState('Generate CMS draft')
-  const [objective, setObjective] = useState('')
-  const [taskTitle, setTaskTitle] = useState('Draft page')
+  const [objectiveID, setObjectiveID] = useState<string>(planObjectives[0].value)
+  const objective = planObjectives.find(({ value }) => value === objectiveID) ?? planObjectives[0]
   const [instructions, setInstructions] = useState('')
   const [allowedFields, setAllowedFields] = useState(formatAllowlist(initialTarget.binding?.allowedFields))
   const [allowedBlocks, setAllowedBlocks] = useState(formatAllowlist(initialTarget.binding?.allowedBlocks))
@@ -258,20 +266,20 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
           requireOnRisk: true,
         },
         mode: 'dependency',
-        objective,
+        objective: objective.label,
         outputBinding,
         tasks: [
           {
-            expectedOutput: { type: 'cms-draft' },
+            expectedOutput: { type: objective.value },
             id: 'draft',
             input: demoApproval ? { demoApproval: true } : undefined,
             instructions,
             requiresApproval: false,
             riskLevel: 'medium',
-            title: taskTitle,
+            title: objective.taskTitle,
           },
         ],
-        title: planTitle,
+        title: objective.label,
       }
 
       const response = await fetch('/api/agent-plans/start', {
@@ -356,8 +364,19 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
 
         <div className="grid gap-4 lg:grid-cols-[1fr_220px]">
           <div className="space-y-2">
-            <Label htmlFor="agent-plan-title">Plan title</Label>
-            <Input id="agent-plan-title" onChange={(event) => setPlanTitle(event.target.value)} value={planTitle} />
+            <Label htmlFor="agent-plan-objective">Plan objective</Label>
+            <select
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              id="agent-plan-objective"
+              onChange={(event) => setObjectiveID(event.target.value)}
+              value={objectiveID}
+            >
+              {planObjectives.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="space-y-2">
             <Label htmlFor="agent-plan-collection">Collection</Label>
@@ -380,72 +399,61 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="agent-plan-objective">Objective</Label>
+          <Label htmlFor="agent-plan-instructions">Task instructions</Label>
           <Textarea
-            id="agent-plan-objective"
-            onChange={(event) => setObjective(event.target.value)}
-            rows={3}
-            value={objective}
+            id="agent-plan-instructions"
+            onChange={(event) => setInstructions(event.target.value)}
+            rows={6}
+            value={instructions}
           />
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="agent-plan-task-title">Task title</Label>
-            <Input id="agent-plan-task-title" onChange={(event) => setTaskTitle(event.target.value)} value={taskTitle} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="agent-plan-fields">Allowed fields</Label>
-            <Textarea
-              id="agent-plan-fields"
-              onChange={(event) => setAllowedFields(event.target.value)}
-              rows={3}
-              value={allowedFields}
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="agent-plan-instructions">Instructions</Label>
-            <Textarea
-              id="agent-plan-instructions"
-              onChange={(event) => setInstructions(event.target.value)}
-              rows={6}
-              value={instructions}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="agent-plan-resolvers">Relationship resolvers JSON</Label>
-            <Textarea
-              id="agent-plan-resolvers"
-              onChange={(event) => setRelationshipResolvers(event.target.value)}
-              placeholder='{"relationshipResolvers":[{"targetPath":"category","collection":"categories","matchField":"slug"}]}'
-              rows={6}
-              value={relationshipResolvers}
-            />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="agent-plan-blocks">Allowed blocks</Label>
-          <Input
-            id="agent-plan-blocks"
-            onChange={(event) => setAllowedBlocks(event.target.value)}
-            placeholder="hero, content"
-            value={allowedBlocks}
-          />
-        </div>
-
-        <label className="flex items-center gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
-          <input
-            checked={demoApproval}
-            className="h-4 w-4"
-            onChange={(event) => setDemoApproval(event.target.checked)}
-            type="checkbox"
-          />
-          <span>Request n8n HITL-style approval through Payload when the workflow provides a resume URL.</span>
-        </label>
+        <Accordion collapsible type="single">
+          <AccordionItem value="advanced">
+            <AccordionTrigger>Advanced</AccordionTrigger>
+            <AccordionContent className="space-y-4">
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="agent-plan-fields">Allowed fields</Label>
+                  <Textarea
+                    id="agent-plan-fields"
+                    onChange={(event) => setAllowedFields(event.target.value)}
+                    rows={3}
+                    value={allowedFields}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="agent-plan-blocks">Allowed blocks</Label>
+                  <Input
+                    id="agent-plan-blocks"
+                    onChange={(event) => setAllowedBlocks(event.target.value)}
+                    placeholder="hero, content"
+                    value={allowedBlocks}
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="agent-plan-resolvers">Relationship resolvers JSON</Label>
+                <Textarea
+                  id="agent-plan-resolvers"
+                  onChange={(event) => setRelationshipResolvers(event.target.value)}
+                  placeholder='{"relationshipResolvers":[{"targetPath":"category","collection":"categories","matchField":"slug"}]}'
+                  rows={6}
+                  value={relationshipResolvers}
+                />
+              </div>
+              <label className="flex items-center gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+                <input
+                  checked={demoApproval}
+                  className="h-4 w-4"
+                  onChange={(event) => setDemoApproval(event.target.checked)}
+                  type="checkbox"
+                />
+                <span>Request n8n HITL-style approval through Payload when the workflow provides a resume URL.</span>
+              </label>
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
 
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
 
