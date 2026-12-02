@@ -14,10 +14,10 @@ vi.mock('@/n8n/agents/plans/finalizeTask', () => ({
 
 const binding = { allowedBlocks: ['content'], collection: 'pages', operation: 'create', payloadSite: 'remote' }
 
-const setup = (connected: boolean) => {
+const setup = (connected: boolean, outputType = 'cms-draft') => {
   vi.clearAllMocks()
   const task = {
-    expectedOutput: { type: 'cms-draft' },
+    expectedOutput: { type: outputType },
     id: 'task-1',
     instructions: 'Add a content block',
     status: 'pending',
@@ -36,6 +36,7 @@ const setup = (connected: boolean) => {
     id: 'agent-1',
     outputBinding: binding,
     server: { baseURL: 'https://n8n.example.com' },
+    timeoutMS: 30_000,
   }
   const site = {
     allowedCollections: ['pages'],
@@ -66,7 +67,7 @@ const setup = (connected: boolean) => {
     },
     user: { id: 'user-1', roleNames: ['Admin'] },
   }
-  return { req, update }
+  return { agent, req, update }
 }
 
 describe('CMS draft plan dispatch', () => {
@@ -85,7 +86,7 @@ describe('CMS draft plan dispatch', () => {
       user: req.user,
     }))
     expect(invokeN8nAgent).toHaveBeenCalledWith(expect.objectContaining({
-      agent: expect.objectContaining({ endpointPath: '/webhook/draft' }),
+      agent: expect.objectContaining({ endpointPath: '/webhook/draft', timeoutMS: 180_000 }),
       server: { baseURL: 'https://n8n.example.com' },
     }))
     const invocation = vi.mocked(invokeN8nAgent).mock.calls[0]?.[0].invocation
@@ -102,6 +103,30 @@ describe('CMS draft plan dispatch', () => {
       id: 'task-1',
     }))
     expect(finalizePlanTask).toHaveBeenCalledWith(expect.objectContaining({ response, taskID: 'task-1' }))
+  })
+
+  it('gives CMS draft corrections the same timeout as the first attempt', async () => {
+    const { req } = setup(true)
+    vi.mocked(invokeN8nAgent).mockResolvedValue({ content: 'Draft generated', status: 'succeeded' })
+
+    await runPlanLoop({ planID: 'plan-1', req: req as never })
+    const [{ retryCMSDraft }] = vi.mocked(finalizePlanTask).mock.calls[0]!
+    expect(retryCMSDraft).toBeDefined()
+    await retryCMSDraft?.({ attempt: 2, error: 'Invalid draft', previousOutput: {} })
+
+    expect(invokeN8nAgent).toHaveBeenCalledTimes(2)
+    expect(invokeN8nAgent).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      agent: expect.objectContaining({ timeoutMS: 180_000 }),
+    }))
+  })
+
+  it('uses the saved agent timeout for other plan tasks', async () => {
+    const { agent, req } = setup(true, 'text')
+    vi.mocked(invokeN8nAgent).mockResolvedValue({ content: 'Summary generated', status: 'succeeded' })
+
+    await runPlanLoop({ planID: 'plan-1', req: req as never })
+
+    expect(invokeN8nAgent).toHaveBeenCalledWith(expect.objectContaining({ agent }))
   })
 
   it('reports a disconnected companion plugin before invoking the workflow', async () => {

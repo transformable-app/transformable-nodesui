@@ -14,6 +14,8 @@ import { selectRunnableTasks } from './selectRunnableTasks'
 import { normalizeOutputBinding } from './validatePlan'
 import type { AgentPlanOutputBinding } from './schema'
 
+const CMS_DRAFT_MIN_TIMEOUT_MS = 180_000
+
 const asPayloadJSON = (value: unknown) =>
   value as string | number | boolean | unknown[] | { [k: string]: unknown } | null | undefined
 
@@ -532,8 +534,12 @@ const dispatchPlanTask = async ({
       })
     }
 
+    const configuredTimeoutMS = typeof agent.timeoutMS === 'number' ? agent.timeoutMS : 0
+    const invocationAgent = cmsDraft
+      ? { ...agent, timeoutMS: Math.max(configuredTimeoutMS, CMS_DRAFT_MIN_TIMEOUT_MS) }
+      : agent
     const response = await invokeN8nAgent({
-      agent,
+      agent: invocationAgent,
       secret: await getAgentInvocationSecret(req, String(agent.id)),
       invocation: {
         actor: {
@@ -590,7 +596,7 @@ const dispatchPlanTask = async ({
     await finalizePlanTask({
       retryCMSDraft: ({ attempt, error, previousOutput }) =>
         invokeCMSDraftRetry({
-          agent,
+          agent: invocationAgent,
           attempt,
           baseInvocationData: invocationData,
           context: agentContext,
