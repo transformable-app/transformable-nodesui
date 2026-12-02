@@ -172,7 +172,7 @@ ${JSON.stringify({ target, document: {} }, null, 2)}
 
 Populate document with the fields and values for the requested draft. Put blocks in their collection field as array entries with a blockType matching the exact schema slug and fields from that block's schema. Honor the field and block allowlists. For an update, include the existing document ID in target.id. Keep the site and collection exactly as shown.
 Preserve group fields inside array rows. If a links array defines a link group, use rows such as {"link":{"type":"custom","url":"https://example.com","label":"Learn more"}}.
-For new blocks and array rows, omit id so Payload can assign it. For relationship and upload fields, use existing target-site IDs supplied with the task. Use a configured relationship resolver or a media request with a real source when available. Omit optional fields when their referenced documents are unknown.
+For new blocks and array rows, omit id so Payload can assign it. For relationship and upload fields, use existing target-site IDs supplied with the task. Use a configured relationship resolver or a media request with a real source when available. Omit optional fields when their referenced documents are unknown. If a layout variant requires media and no real asset is available, choose a schema-supported variant that works without media when the task permits it. Never invent placeholder IDs.
 For Lexical rich text, use an editor state with a root property. A basic paragraph looks like this:
 {"root":{"type":"root","version":1,"direction":null,"format":"","indent":0,"children":[{"type":"paragraph","version":1,"direction":null,"format":"","indent":0,"children":[{"type":"text","version":1,"text":"Your paragraph","format":0,"detail":0,"mode":"normal","style":""}]}]}}
 NodesUI uses the companion plugin schema to validate the draft, writes it through the target Payload API, and requests approval to publish it. Return only the draft JSON for the workflow to pass to NodesUI.
@@ -226,7 +226,7 @@ const invokeCMSDraftRetry = async ({
     previousDraft: safePreviousOutput,
     previousError: safeError,
   }
-  const retryInstructions = `${String(baseInvocationData.instructions ?? '')}\n\nThe previous draft failed when NodesUI posted it to the target Payload site (post attempt ${attempt - 1} of 3). The target returned this error:\n${safeError}\n\nRevise the previous draft to fix that error, preserve the intended content, and return a complete cms-draft output envelope for the same target. This is post attempt ${attempt} of 3. The prior draft is included below as JSON:\n${JSON.stringify(safePreviousOutput, null, 2)}`
+  const retryInstructions = `${String(baseInvocationData.instructions ?? '')}\n\nThe previous draft write failed (attempt ${attempt - 1} of 3). NodesUI reported this error:\n${safeError}\n\nRevise the previous draft to fix that error, preserve the intended content, and return a complete cms-draft output envelope for the same target. This is attempt ${attempt} of 3. The prior draft is included below as JSON:\n${JSON.stringify(safePreviousOutput, null, 2)}`
   const invocationData = {
     ...baseInvocationData,
     cmsDraftRetry: retryContext,

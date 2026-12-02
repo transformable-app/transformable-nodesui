@@ -277,6 +277,7 @@ describe('cms-draft remote writer', () => {
   it.each([
     ['media-sample-hero-background', 'media-sample-block'],
     ['media_hero_bg_001', 'media_meta_001'],
+    ['media-hero-placeholder', 'media-cta-bg-placeholder'],
   ])('reports placeholder upload %s before posting the draft', async (heroMedia, blockImage) => {
     const req = makeReq(makeSite({
       fieldAllowlists: [],

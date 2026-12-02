@@ -44,7 +44,8 @@ type CMSDraftMediaRequest = {
   targetFieldPath: string
 }
 
-const placeholderMediaID = /^media-(?:sample|placeholder)(?:-|$)|^media_[a-z0-9]+(?:_[a-z0-9]+)*_0\d+$/i
+const placeholderMediaID =
+  /^media-(?:(?:sample|placeholder)(?:-|$)|[a-z0-9-]+-placeholder$)|^media_[a-z0-9]+(?:_[a-z0-9]+)*_0\d+$/i
 
 type CMSDraftOutputBinding = {
   allowedBlocks?: string[]
