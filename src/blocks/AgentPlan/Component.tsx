@@ -79,6 +79,7 @@ export async function AgentPlanBlock({ description, title }: Props) {
       }))}
       description={description}
       payloadSites={sitesResult.docs.map((site) => ({
+        adminURL: site.adminURL,
         allowedCollections: site.allowedCollections?.filter((slug) => {
           const profile = site.schemaProfile
           if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return false

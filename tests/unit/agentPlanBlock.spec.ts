@@ -53,18 +53,35 @@ describe('Agent Plan block', () => {
       agents: [{ id: 'agent-1', name: 'Test Agent', slug: 'test-agent' }],
       payloadSites: [{
         allowedCollections: ['pages'],
-        baseURL: 'https://example.com',
+        baseURL: 'https://profiles.formable.app',
         id: 'site-1',
         name: 'Profiles',
         slug: 'profiles',
+      }, {
+        adminURL: 'https://cms.example.com/editor/',
+        allowedCollections: ['pages'],
+        baseURL: 'https://example.com',
+        id: 'site-2',
+        name: 'Other site',
+        slug: 'other-site',
       }],
       userID: 'user-1',
     }))
+
+    const profilesMediaURL = 'https://profiles.formable.app/admin/collections/media?depth=1&limit=100'
+    const mediaLink = () => screen.getByRole<HTMLAnchorElement>('link', { name: 'Open media manager' })
+    const siteSelect = screen.getByLabelText('Payload Site')
+    expect(mediaLink().href).toBe(profilesMediaURL)
+    fireEvent.change(siteSelect, { target: { value: 'other-site' } })
+    expect(mediaLink().href).toBe('https://cms.example.com/editor/collections/media?depth=1&limit=100')
+    fireEvent.change(siteSelect, { target: { value: 'profiles' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Start plan' }))
     const waitingStatus = await screen.findByText('waiting')
     const badge = waitingStatus.closest('[role="status"]') as HTMLElement
     expect(badge.textContent).toBe('Status waiting')
+    expect(screen.getAllByRole<HTMLAnchorElement>('link', { name: 'Open media manager' }).map(({ href }) => href))
+      .toEqual([profilesMediaURL, profilesMediaURL])
 
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }))
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { invokeN8nAgent } from '@/n8n/agents/adapters'
 import { failPlanTask, finalizePlanTask } from '@/n8n/agents/plans/finalizeTask'
@@ -14,12 +14,12 @@ vi.mock('@/n8n/agents/plans/finalizeTask', () => ({
 
 const binding = { allowedBlocks: ['content'], collection: 'pages', operation: 'create', payloadSite: 'remote' }
 
-const setup = (connected: boolean, outputType = 'cms-draft') => {
+const setup = (connected: boolean, outputType = 'cms-draft', instructions = 'Add a content block') => {
   vi.clearAllMocks()
   const task = {
     expectedOutput: { type: outputType },
     id: 'task-1',
-    instructions: 'Add a content block',
+    instructions,
     status: 'pending',
     taskID: 'draft',
   }
@@ -67,10 +67,12 @@ const setup = (connected: boolean, outputType = 'cms-draft') => {
     },
     user: { id: 'user-1', roleNames: ['Admin'] },
   }
-  return { agent, req, update }
+  return { agent, req, site, update }
 }
 
 describe('CMS draft plan dispatch', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   it('sends the saved target, output contract and allowed block schema to the workflow', async () => {
     const { req, update } = setup(true)
     const response = { content: 'Draft generated', status: 'succeeded' } as const
@@ -103,6 +105,37 @@ describe('CMS draft plan dispatch', () => {
       id: 'task-1',
     }))
     expect(finalizePlanTask).toHaveBeenCalledWith(expect.objectContaining({ response, taskID: 'task-1' }))
+  })
+
+  it('gets named target media outside the recent list and sends only reusable asset metadata', async () => {
+    const { req, site } = setup(true, 'cms-draft', 'Use "launch photo.jpg" in the content block.')
+    Object.assign(site, { apiKey: 'test-key', baseURL: 'https://profiles.test', readableCollections: ['media'] })
+    Object.assign(site.schemaProfile.collections[0].blocks[0], {
+      fields: [{ name: 'image', type: 'upload', relationTo: ['media', 'private-media'] }],
+    })
+    const fetch = vi.fn(async (url: string) => {
+      const query = new URL(url).searchParams
+      return Response.json({ docs: query.get('where[or][0][filename][equals]') === 'launch photo.jpg'
+        ? [{ id: 'asset-1', filename: 'launch photo.jpg', alt: 'Product launch', privateField: 'ignored' }]
+        : [{ id: 'asset-2', filename: 'recent.jpg' }] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    vi.mocked(invokeN8nAgent).mockResolvedValue({ content: 'Draft generated', status: 'succeeded' })
+
+    await runPlanLoop({ planID: 'plan-1', req: req as never })
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    for (const [url] of fetch.mock.calls) expect(new URL(url).pathname).toBe('/api/media')
+    const invocation = vi.mocked(invokeN8nAgent).mock.calls[0]?.[0].invocation
+    expect(invocation?.input.data?.targetMedia).toEqual([{
+      collection: 'media',
+      assets: [
+        { id: 'asset-1', filename: 'launch photo.jpg', alt: 'Product launch' },
+        { id: 'asset-2', filename: 'recent.jpg' },
+      ],
+    }])
+    expect(invocation?.input.text).toContain('"id":"asset-1"')
+    expect(invocation?.input.text).not.toContain('test-key')
   })
 
   it('gives CMS draft corrections the same timeout as the first attempt', async () => {

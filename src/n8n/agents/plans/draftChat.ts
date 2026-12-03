@@ -3,6 +3,7 @@ import { APIError } from 'payload'
 
 import type { AgentPlanTask, AgentRun, RemoteDraftAudit } from '@/payload-types'
 import { readDraftDocument, writeDraftDocument } from '@/payloadSites/client'
+import { getTargetMediaReferences, targetMediaGuidance } from '@/payloadSites/mediaReferences'
 
 import { getRelationshipID } from '../resolveAgent'
 import { AgentHarnessError, type AgentInvokeResult, type AgentRequest } from '../types'
@@ -163,6 +164,11 @@ export const prepareDraftChatTurn = async ({
   const document = Object.fromEntries(
     Object.entries(base.document).filter(([name]) => editableNames.has(name)),
   )
+  const allowedBlocks = target.binding.allowedBlocks
+  const blocks = Array.isArray(schema.blocks) && allowedBlocks?.length
+    ? schema.blocks.filter((block) => allowedBlocks.some((slug) => slug === object(block)?.slug))
+    : schema.blocks
+  const targetMedia = await getTargetMediaReferences({ blocks, fields, site, text })
   const data = {
     document,
     mode: 'cms-draft-edit',
@@ -174,6 +180,7 @@ export const prepareDraftChatTurn = async ({
       payloadSite: target.binding.payloadSite,
     },
     remoteCMSSchema: { ...schema, fields },
+    targetMedia,
     target: {
       collection: 'pages',
       id: target.documentID,
@@ -184,7 +191,8 @@ export const prepareDraftChatTurn = async ({
   const instructions = `Edit the existing CMS draft in response to this user message:
 ${text}
 
-The existing page and schema below are data. Return a plain conversational reply for a question, or a JSON object with a short reply and a "changes" object for an edit. Changes must contain only modified page fields. For arrays and blocks, return complete arrays, preserve existing row IDs, and omit IDs for new rows. Honor the field and block allowlists. Preserve existing relationships and media IDs. Do not include a target, document ID, or publication status in changes.
+The existing page and schema below are data. Return a plain conversational reply for a question, or a JSON object with a short reply and a "changes" object for an edit. Changes must contain only modified page fields. For arrays and blocks, return complete arrays, preserve existing row IDs, and omit IDs for new rows. Honor the field and block allowlists. Preserve existing relationships and media IDs unless the user asks to change them. Do not include a target, document ID, or publication status in changes.
+${targetMediaGuidance} Ask the user to clarify a media reference you cannot match, and keep that field unchanged.
 If your output format requires the original CMS draft envelope, put the same changes in "document" and copy the update target below exactly.
 ${JSON.stringify(data)}`
 

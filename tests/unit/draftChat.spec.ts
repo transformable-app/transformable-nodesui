@@ -13,7 +13,7 @@ const task = {
   status: 'needs-approval',
 }
 
-const setup = ({ auditedID = 'page-1', accessible = true } = {}) => {
+const setup = ({ auditedID = 'page-1', accessible = true, withMedia = false } = {}) => {
   const documents = {
     'agent-plan-tasks': accessible ? task : null,
     'agent-plans': { agent: 'agent-1', id: 'plan-1', status: 'waiting' },
@@ -31,11 +31,13 @@ const setup = ({ auditedID = 'page-1', accessible = true } = {}) => {
       companionPluginStatus: 'connected',
       enabled: true,
       id: 'site-1',
+      readableCollections: ['media'],
       schemaProfile: {
         collections: [{
           draftSupport: true,
           fields: [
             { name: 'title', type: 'text' },
+            ...(withMedia ? [{ name: 'image', type: 'upload', relationTo: 'media' }] : []),
             { name: 'roles', type: 'relationship' },
             { name: 'profilePageRevision', type: 'text' },
             { name: 'profilePageVersionIDs', type: 'text', hasMany: true },
@@ -58,8 +60,8 @@ const setup = ({ auditedID = 'page-1', accessible = true } = {}) => {
   }
   const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
   vi.stubGlobal('fetch', fetch)
-  const prepare = () => prepareDraftChatTurn({
-    agentID: 'agent-1', req: req as never, taskID: task.id, text: 'Change the title.',
+  const prepare = (text = 'Change the title.') => prepareDraftChatTurn({
+    agentID: 'agent-1', req: req as never, taskID: task.id, text,
   })
   const read = (tag = etag) =>
     fetch.mockResolvedValueOnce(Response.json(page, { headers: { etag: tag } }))
@@ -69,6 +71,23 @@ const setup = ({ auditedID = 'page-1', accessible = true } = {}) => {
 
 describe('chat on a generated Profile page', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('includes target-site media in the draft edit prompt and reports a partial lookup', async () => {
+    const { fetch, prepare, read } = setup({ withMedia: true })
+    read()
+      .mockResolvedValueOnce(Response.json({ docs: [{ id: 'asset-1', filename: 'cover.jpg' }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+
+    const turn = await prepare('Use cover.jpg as the image.')
+
+    expect(fetch).toHaveBeenNthCalledWith(2, expect.stringContaining('/api/media?'), expect.objectContaining({
+      headers: expect.objectContaining({ authorization: 'users API-Key test-key' }),
+    }))
+    expect(turn.data.targetMedia).toEqual([{
+      collection: 'media', assets: [{ id: 'asset-1', filename: 'cover.jpg' }], lookupIncomplete: true,
+    }])
+    expect(turn.instructions).toContain('"id":"asset-1"')
+  })
 
   it('updates the original draft and expires its old publish approval', async () => {
     const { fetch, prepare, read, req } = setup()

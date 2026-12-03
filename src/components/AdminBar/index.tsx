@@ -33,6 +33,7 @@ export const AdminBar: React.FC<{
 }> = (props) => {
   const { adminBarProps, showAdminBar = false } = props || {}
   const segments = useSelectedLayoutSegments()
+  const isDashboardEmbed = segments.length <= 2 && segments.at(-1) === 'embed'
   const [show, setShow] = useState(false)
   const collection = (
     collectionLabels[segments?.[1] as keyof typeof collectionLabels] ? segments[1] : 'pages'
@@ -43,7 +44,7 @@ export const AdminBar: React.FC<{
     setShow(Boolean(user?.id))
   }, [])
 
-  if (!showAdminBar) return null
+  if (!showAdminBar || isDashboardEmbed) return null
 
   return (
     <div

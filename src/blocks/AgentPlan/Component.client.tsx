@@ -21,6 +21,7 @@ type AgentOption = {
 }
 
 type PayloadSiteOption = {
+  adminURL?: string | null
   allowedCollections: string[]
   baseURL: string
   id: string
@@ -127,6 +128,28 @@ const getDraftAdminURL = (draft: PlanTask['draftChat'], site: PayloadSiteOption 
   return site && URL.canParse(site.baseURL)
     ? new URL(`/admin/collections/pages/${id}`, site.baseURL).href
     : undefined
+}
+
+const parseHTTPURL = (value?: string | null) => {
+  if (!value || !URL.canParse(value)) return undefined
+  const url = new URL(value)
+  return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url : undefined
+}
+
+function MediaManagerLink({ site }: { site: PayloadSiteOption | undefined }) {
+  const admin = parseHTTPURL(site?.adminURL)
+  const origin = admin?.origin ?? parseHTTPURL(site?.baseURL)?.origin
+  if (!origin) return null
+
+  const adminPath = admin?.pathname.replace(/\/+$/, '') || '/admin'
+  const href = new URL(origin)
+  href.pathname = `${adminPath}/collections/media`
+  href.search = new URLSearchParams({ depth: '1', limit: '100' }).toString()
+  return (
+    <a className="text-sm underline" href={href.href} rel="noreferrer" target="_blank">
+      Open media manager
+    </a>
+  )
 }
 
 export function AgentPlanClient({ agents, description, payloadSites, title }: Props) {
@@ -479,12 +502,17 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
         <div className="space-y-2">
           <Label htmlFor="agent-plan-instructions">Task instructions</Label>
           <Textarea
+            aria-describedby="agent-plan-instructions-help"
             disabled={planFieldsDisabled}
             id="agent-plan-instructions"
             onChange={(event) => setInstructions(event.target.value)}
             rows={6}
             value={instructions}
           />
+          <p className="text-sm text-muted-foreground" id="agent-plan-instructions-help">
+            Refer to blocks by name and files in the selected site’s Media library by exact filename. Put filenames with spaces in quotes.
+          </p>
+          <MediaManagerLink site={selectedSite} />
         </div>
 
         <Accordion collapsible type="single">
@@ -576,18 +604,24 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
               {draftTask.draftChat.state === 'published' ? 'Page published' :
                 draftSite ? `Draft saved to ${draftSite.name}` : 'Remote draft saved'}
             </div>
-            {draftAdminURL ? (
-              <a className="text-sm underline" href={draftAdminURL} rel="noreferrer" target="_blank">
-                Open page in admin
-              </a>
-            ) : null}
-            {draftTask.draftChat.state === 'editable' && draftTask.draftChat.reviewURL ? (
-              <a className="text-sm underline" href={draftTask.draftChat.reviewURL} rel="noreferrer" target="_blank">
-                Review draft
-              </a>
-            ) : null}
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              {draftAdminURL ? (
+                <a className="text-sm underline" href={draftAdminURL} rel="noreferrer" target="_blank">
+                  Open page in admin
+                </a>
+              ) : null}
+              {draftTask.draftChat.state === 'editable' && draftTask.draftChat.reviewURL ? (
+                <a className="text-sm underline" href={draftTask.draftChat.reviewURL} rel="noreferrer" target="_blank">
+                  Review draft
+                </a>
+              ) : null}
+              {draftTask.draftChat.state === 'editable' ? <MediaManagerLink site={draftSite} /> : null}
+            </div>
             <AgentChatClient
               agent={draftAgent}
+              description={draftTask.draftChat.state === 'editable'
+                ? 'Refer to a block by name or section heading. To reuse a file from the target site’s Media library, give its exact filename. Put filenames with spaces in quotes.'
+                : undefined}
               key={`${plan.id}:${draftTask.id}`}
               onTurnSettled={refreshAfterChat}
               readOnly={draftTask.draftChat.state === 'published'}
@@ -675,12 +709,16 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
           )}
         </div>
 
-        <div className="space-y-2">
-          <Label>Latest output preview</Label>
-          <pre className="max-h-80 overflow-auto rounded-lg border bg-muted p-3 text-xs text-muted-foreground">
-            {outputPreview || 'No output yet.'}
-          </pre>
-        </div>
+        <Accordion collapsible type="single">
+          <AccordionItem value="output-preview">
+            <AccordionTrigger>Latest output preview</AccordionTrigger>
+            <AccordionContent>
+              <pre className="max-h-80 overflow-auto rounded-lg border bg-muted p-3 text-xs text-muted-foreground">
+                {outputPreview || 'No output yet.'}
+              </pre>
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
       </CardContent>
     </Card>
   )
