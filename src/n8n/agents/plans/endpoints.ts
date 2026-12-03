@@ -1,9 +1,10 @@
 import { APIError, type Endpoint } from 'payload'
 
-import { cancelAgentRun } from '@/n8n/agents/invokeAgent'
-import { AgentHarnessError } from '@/n8n/agents/types'
+import { cancelAgentRun, createAgentSession, listAgentSessions } from '@/n8n/agents/invokeAgent'
+import { AgentHarnessError, type AgentRequest } from '@/n8n/agents/types'
 
 import { createAgentPlan, loadPlanAgent } from './createPlan'
+import { findDraftChatReceipts, getDraftChatReceipt, getDraftChatState, loadDraftChat } from './draftChat'
 import { createRemoteDraftPublishApproval } from './remoteDraftApproval'
 import { runPlanLoop } from './runPlanLoop'
 import { getPlanAgentReference, validateAgentPlanInput } from './validatePlan'
@@ -25,6 +26,7 @@ const handlePlanError = (error: unknown): Response => {
 
 const requireUser = (req: Parameters<Endpoint['handler']>[0]) => {
   if (!req.user) throw new AgentHarnessError('auth', 'Unauthorized.', 401)
+  return req as AgentRequest
 }
 
 const getRelationshipID = (value: unknown): string | null => {
@@ -39,7 +41,38 @@ const getRelationshipID = (value: unknown): string | null => {
   return null
 }
 
+const draftSessions = (method: 'get' | 'post'): Endpoint => ({
+  path: '/:id/tasks/:taskID/draft-sessions',
+  method,
+  handler: async (request) => {
+    try {
+      const req = requireUser(request)
+      const taskID = String(req.routeParams?.taskID ?? '')
+      const draft = await loadDraftChat({ req, taskID })
+      if (draft.planID !== String(req.routeParams?.id ?? '')) {
+        throw new APIError('The plan draft was not found.', 404)
+      }
+      const agent = await req.payload.findByID({
+        collection: 'agents',
+        depth: 0,
+        id: draft.agentID,
+        overrideAccess: false,
+        req,
+        user: req.user,
+      })
+      const options = { draftPlanTask: taskID, req, slug: agent.slug }
+      if (method === 'get') return Response.json(await listAgentSessions(options))
+      if (draft.state !== 'editable') throw new APIError('This page is no longer a draft.', 409)
+      return Response.json({ session: await createAgentSession(options) }, { status: 201 })
+    } catch (error) {
+      return handlePlanError(error)
+    }
+  },
+})
+
 export const agentPlanCollectionEndpoints: Endpoint[] = [
+  draftSessions('get'),
+  draftSessions('post'),
   {
     path: '/validate',
     method: 'post',
@@ -219,7 +252,7 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
           throw new AgentHarnessError('input-validation', 'Plan and task are required.', 400)
         }
 
-        await req.payload.findByID({
+        const plan = await req.payload.findByID({
           collection: 'agent-plans',
           depth: 0,
           id: planID,
@@ -255,10 +288,6 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
               ).docs[0]
 
         if (!task) throw new AgentHarnessError('not-found', 'Plan task not found.', 404)
-        if (task.status !== 'needs-approval') {
-          throw new AgentHarnessError('input-validation', 'Plan task is not waiting for approval.', 400)
-        }
-
         const latestRunID = getRelationshipID(task.latestRun)
         const latestRun = latestRunID
           ? await req.payload.findByID({
@@ -275,11 +304,33 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
             : null
         const hasCreatedRemoteDraft = remoteDraft?.status === 'created'
 
+        if (task.status !== 'needs-approval') {
+          const receipt = latestRunID && hasCreatedRemoteDraft
+            ? getDraftChatReceipt(latestRunID, (await findDraftChatReceipts(requireUser(req), [latestRunID])).docs)
+            : undefined
+          if (plan.status === 'cancelled' || getDraftChatState(task, latestRun, receipt) !== 'editable') {
+            throw new AgentHarnessError('input-validation', 'Plan task is not waiting for approval.', 400)
+          }
+        }
+
         if (hasCreatedRemoteDraft) {
           if (!latestRunID) {
             throw new AgentHarnessError('input-validation', 'Remote draft is missing its agent run.', 400)
           }
-          const approval = await createRemoteDraftPublishApproval({ req, runID: latestRunID })
+          const approval = await createRemoteDraftPublishApproval({
+            req,
+            reviewCurrentDraft: true,
+            runID: latestRunID,
+          })
+          if (task.status !== 'needs-approval') {
+            await req.payload.update({
+              collection: 'agent-plan-tasks',
+              data: { errorCode: null, errorMessage: null, status: 'needs-approval' },
+              id: task.id,
+              overrideAccess: true,
+              req,
+            })
+          }
           return Response.json({ approval, ok: true, task })
         }
 
@@ -305,9 +356,9 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
     method: 'get',
     handler: async (req) => {
       try {
-        requireUser(req)
+        const agentReq = requireUser(req)
         const planID = String(req.routeParams?.id ?? '')
-        await req.payload.findByID({
+        const plan = await req.payload.findByID({
           collection: 'agent-plans',
           depth: 0,
           id: planID,
@@ -352,14 +403,34 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
             })
             .filter((entry): entry is [string, (typeof approvals.docs)[number]] => Boolean(entry)),
         )
+        const draftRunIDs = tasks.docs.flatMap(({ latestRun }) =>
+          latestRun && typeof latestRun === 'object' &&
+          latestRun.remoteDraft?.collection === 'pages' && latestRun.remoteDraft.operation === 'create'
+            ? [latestRun.id]
+            : [],
+        )
+        const receipts = draftRunIDs.length ? (await findDraftChatReceipts(agentReq, draftRunIDs)).docs : []
 
         return Response.json({
           ...tasks,
           docs: tasks.docs.map((task) => {
             const latestRunID = getRelationshipID(task.latestRun)
             const approval = latestRunID ? approvalsByRun.get(latestRunID) : undefined
+            const receipt = latestRunID ? getDraftChatReceipt(latestRunID, receipts) : undefined
+            const run = task.latestRun && typeof task.latestRun === 'object' ? task.latestRun : null
+            const draftState = plan?.status !== 'cancelled' ? getDraftChatState(task, run, receipt) : null
+            const reviewURL = [receipt?.previewURL, receipt?.adminURL].find(
+              (url) => typeof url === 'string' && /^https?:\/\//i.test(url),
+            )
             return {
               ...task,
+              latestRun: latestRunID,
+              draftChat: draftState && plan ? {
+                agentID: getRelationshipID(plan.agent),
+                reviewURL,
+                siteID: getRelationshipID(receipt?.payloadSite),
+                state: draftState,
+              } : undefined,
               pendingApproval: approval
                 ? {
                     expiresAt: approval.expiresAt,

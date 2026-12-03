@@ -58,6 +58,11 @@ export const AgentApprovals: CollectionConfig = {
     },
     { name: 'prompt', type: 'textarea' },
     {
+      name: 'draftRevision',
+      type: 'text',
+      access: { create: () => false, update: () => false },
+    },
+    {
       name: 'resumeURL',
       type: 'text',
       access: {

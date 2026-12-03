@@ -12,9 +12,7 @@ import { assertSameServerURL } from '@/n8n/agents/buildEndpoint'
 import { failPlanTask, finalizePlanTask, refreshPlanStatus } from './finalizeTask'
 import { selectRunnableTasks } from './selectRunnableTasks'
 import { normalizeOutputBinding } from './validatePlan'
-import type { AgentPlanOutputBinding } from './schema'
-
-const CMS_DRAFT_MIN_TIMEOUT_MS = 180_000
+import { CMS_DRAFT_MIN_TIMEOUT_MS, type AgentPlanOutputBinding } from './schema'
 
 const asPayloadJSON = (value: unknown) =>
   value as string | number | boolean | unknown[] | { [k: string]: unknown } | null | undefined

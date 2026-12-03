@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -60,6 +60,9 @@ type AgentApproval = {
 type Props = {
   agent: AgentSummary
   description?: string | null
+  onTurnSettled?: () => void
+  readOnly?: boolean
+  sessionsEndpoint?: string
   title?: string | null
 }
 
@@ -89,7 +92,14 @@ const initialMessages = (agent: AgentSummary): AgentMessage[] =>
     ? [{ content: agent.welcomeMessage, role: 'assistant', status: 'complete' }]
     : []
 
-export function AgentChatClient({ agent, description, title }: Props) {
+export function AgentChatClient({
+  agent,
+  description,
+  onTurnSettled,
+  readOnly = false,
+  sessionsEndpoint = `/api/agents/${agent.slug}/sessions`,
+  title,
+}: Props) {
   const [sessionID, setSessionID] = useState<string | null>(null)
   const [isDraftSession, setIsDraftSession] = useState(false)
   const [messages, setMessages] = useState<AgentMessage[]>(() => initialMessages(agent))
@@ -103,21 +113,21 @@ export function AgentChatClient({ agent, description, title }: Props) {
   const [activeRun, setActiveRun] = useState<RunState | null>(null)
   const [deletingSessionID, setDeletingSessionID] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  const lastPromptRef = useRef('')
+  const [lastPrompt, setLastPrompt] = useState('')
 
   const placeholder = agent.placeholder || 'Send a message'
 
   const ensureSession = useCallback(async () => {
     if (sessionID) return sessionID
 
-    const response = await fetch(`/api/agents/${agent.slug}/sessions`, {
+    const response = await fetch(sessionsEndpoint, {
       body: JSON.stringify({ title: agent.name }),
       headers: { 'content-type': 'application/json' },
       method: 'POST',
     })
 
     if (!response.ok) {
-      throw new Error('Could not start an agent session.')
+      throw new Error(getResponseError(await response.json().catch(() => null), 'Could not start an agent session.'))
     }
 
     const data = (await response.json()) as { session?: { id?: string } }
@@ -127,24 +137,11 @@ export function AgentChatClient({ agent, description, title }: Props) {
     setIsDraftSession(false)
     setSessions((current) => [data.session as AgentSession, ...current])
     return data.session.id
-  }, [agent.name, agent.slug, sessionID])
-
-  const loadSessions = useCallback(async () => {
-    const response = await fetch(`/api/agents/${agent.slug}/sessions`)
-    if (!response.ok) return
-
-    const data = (await response.json()) as { docs?: AgentSession[] }
-    if (Array.isArray(data.docs)) {
-      setSessions(data.docs)
-      if (!sessionID && !isDraftSession && data.docs[0]?.id) {
-        setSessionID(data.docs[0].id)
-      }
-    }
-  }, [agent.slug, isDraftSession, sessionID])
+  }, [agent.name, sessionID, sessionsEndpoint])
 
   const loadHistory = useCallback(
-    async (id: string, page = 1) => {
-      const response = await fetch(`/api/agent-sessions/${id}/messages?page=${page}`)
+    async (id: string, page = 1, signal?: AbortSignal) => {
+      const response = await fetch(`/api/agent-sessions/${id}/messages?page=${page}`, { signal })
       if (!response.ok) return
 
       const data = (await response.json()) as {
@@ -153,7 +150,7 @@ export function AgentChatClient({ agent, description, title }: Props) {
         nextPage?: number | null
         page?: number
       }
-      if (Array.isArray(data.docs)) {
+      if (!signal?.aborted && Array.isArray(data.docs)) {
         setMessagePage(data.page || page)
         setHasOlderMessages(Boolean(data.hasNextPage && data.nextPage))
         setMessages((current) => {
@@ -165,27 +162,39 @@ export function AgentChatClient({ agent, description, title }: Props) {
     [agent],
   )
 
-  const loadApprovals = useCallback(async (id: string) => {
-    const response = await fetch(`/api/agent-sessions/${id}/approvals`)
+  const loadApprovals = useCallback(async (id: string, signal?: AbortSignal) => {
+    const response = await fetch(`/api/agent-sessions/${id}/approvals`, { signal })
     if (!response.ok) return
 
     const data = (await response.json()) as { docs?: AgentApproval[] }
-    setApprovals(Array.isArray(data.docs) ? data.docs : [])
+    if (!signal?.aborted) setApprovals(Array.isArray(data.docs) ? data.docs : [])
   }, [])
 
   useEffect(() => {
-    if (!sessionID) {
-      setApprovals([])
-      return
-    }
-    setMessagePage(1)
-    void loadHistory(sessionID)
-    void loadApprovals(sessionID)
+    if (!sessionID) return
+    const controller = new AbortController()
+    void Promise.resolve().then(() => Promise.allSettled([
+      loadHistory(sessionID, 1, controller.signal),
+      loadApprovals(sessionID, controller.signal),
+    ]))
+    return () => controller.abort()
   }, [loadApprovals, loadHistory, sessionID])
 
   useEffect(() => {
-    void loadSessions()
-  }, [loadSessions])
+    const controller = new AbortController()
+    void fetch(sessionsEndpoint, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return
+        const data = (await response.json()) as { docs?: AgentSession[] }
+        if (controller.signal.aborted || !Array.isArray(data.docs)) return
+        const docs = data.docs
+        setSessions((current) => [...current.filter(({ id }) => !docs.some((doc) => doc.id === id)), ...docs])
+        const latestID = docs[0]?.id
+        if (!isDraftSession && latestID) setSessionID((current) => current ?? latestID)
+      })
+      .catch(() => null)
+    return () => controller.abort()
+  }, [isDraftSession, sessionsEndpoint])
 
   const appendToken = (content: string) => {
     setMessages((current) => {
@@ -217,11 +226,11 @@ export function AgentChatClient({ agent, description, title }: Props) {
   const sendMessage = useCallback(
     async (text: string) => {
       const trimmed = text.trim()
-      if (!trimmed || isSending) return
+      if (!trimmed || isSending || readOnly) return
 
       setError(null)
       setIsSending(true)
-      lastPromptRef.current = trimmed
+      setLastPrompt(trimmed)
       setInput('')
       setMessages((current) => [...current, { content: trimmed, role: 'user', status: 'complete' }])
 
@@ -335,9 +344,10 @@ export function AgentChatClient({ agent, description, title }: Props) {
       } finally {
         abortRef.current = null
         setIsSending(false)
+        onTurnSettled?.()
       }
     },
-    [agent.streamingEnabled, ensureSession, isSending],
+    [agent.streamingEnabled, ensureSession, isSending, loadApprovals, onTurnSettled, readOnly],
   )
 
   const stopRun = async () => {
@@ -391,7 +401,7 @@ export function AgentChatClient({ agent, description, title }: Props) {
     setInput('')
     setError(null)
     setActiveRun(null)
-    lastPromptRef.current = ''
+    setLastPrompt('')
   }
 
   const deleteSession = async (id: string) => {
@@ -421,14 +431,14 @@ export function AgentChatClient({ agent, description, title }: Props) {
         setHasOlderMessages(false)
         setApprovals([])
         setActiveRun(null)
-        lastPromptRef.current = ''
+        setLastPrompt('')
       }
     } finally {
       setDeletingSessionID(null)
     }
   }
 
-  const canRetry = useMemo(() => Boolean(lastPromptRef.current && !isSending), [isSending])
+  const canRetry = Boolean(lastPrompt && !isSending)
 
   return (
     <section className="space-y-5">
@@ -470,10 +480,16 @@ export function AgentChatClient({ agent, description, title }: Props) {
                         : 'text-foreground hover:text-foreground'
                     }
                     onClick={() => {
+                      if (session.id === sessionID) return
                       setIsDraftSession(false)
                       setSessionID(session.id)
+                      setApprovals([])
+                      setMessagePage(1)
+                      setHasOlderMessages(false)
+                      setLastPrompt('')
                       setError(null)
                     }}
+                    disabled={isSending}
                     size="sm"
                     type="button"
                     variant={session.id === sessionID ? 'secondary' : 'outline'}
@@ -482,7 +498,7 @@ export function AgentChatClient({ agent, description, title }: Props) {
                   </Button>
                   <Button
                     aria-label={`Delete ${session.title || 'Session'}`}
-                    disabled={deletingSessionID === session.id}
+                    disabled={isSending || deletingSessionID === session.id}
                     onClick={() => void deleteSession(session.id)}
                     size="icon"
                     title={`Delete ${session.title || 'Session'}`}
@@ -580,7 +596,7 @@ export function AgentChatClient({ agent, description, title }: Props) {
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              disabled={isSending}
+              disabled={isSending || readOnly}
               onClick={clearChat}
               size="sm"
               type="button"
@@ -590,8 +606,8 @@ export function AgentChatClient({ agent, description, title }: Props) {
               New chat
             </Button>
             <Button
-              disabled={!canRetry}
-              onClick={() => void sendMessage(lastPromptRef.current)}
+              disabled={!canRetry || readOnly}
+              onClick={() => void sendMessage(lastPrompt)}
               size="sm"
               type="button"
               variant="outline"
@@ -630,12 +646,12 @@ export function AgentChatClient({ agent, description, title }: Props) {
           >
             <Textarea
               className="min-h-24 flex-1 resize-none"
-              disabled={isSending}
+              disabled={isSending || readOnly}
               onChange={(event) => setInput(event.target.value)}
               placeholder={placeholder}
               value={input}
             />
-            <Button className="md:self-end" disabled={isSending || !input.trim()} type="submit">
+            <Button className="md:self-end" disabled={isSending || readOnly || !input.trim()} type="submit">
               <Send className="mr-2 h-4 w-4" />
               Send
             </Button>

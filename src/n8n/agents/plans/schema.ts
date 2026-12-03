@@ -1,6 +1,7 @@
 export const AGENT_PLAN_MODES = ['sequential', 'dependency', 'manual'] as const
 export const AGENT_PLAN_TASK_OUTPUT_TYPES = ['text', 'json', 'artifact', 'cms-draft'] as const
 export const AGENT_PLAN_TASK_RISK_LEVELS = ['low', 'medium', 'high'] as const
+export const CMS_DRAFT_MIN_TIMEOUT_MS = 180_000
 
 export type AgentPlanMode = (typeof AGENT_PLAN_MODES)[number]
 export type AgentPlanTaskOutputType = (typeof AGENT_PLAN_TASK_OUTPUT_TYPES)[number]

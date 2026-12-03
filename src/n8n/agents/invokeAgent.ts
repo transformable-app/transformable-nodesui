@@ -1,12 +1,15 @@
 import { getAgentInvocationSecret } from '@/n8n/agents/invocationSecret'
 import { randomUUID } from 'crypto'
 import * as Sentry from '@sentry/nextjs'
+import { APIError } from 'payload'
 
 import { assertSameServerURL } from './buildEndpoint'
 import { getRelationshipID, resolveAgentBySlug } from './resolveAgent'
 import { invokeN8nAgent, invokeN8nAgentStream, stopN8nExecution } from './adapters'
 import { finalizePlanTaskFromRun } from './plans/finalizeTask'
+import { prepareDraftChatTurn } from './plans/draftChat'
 import { resolveRemoteDraftPublishApproval } from './plans/remoteDraftApproval'
+import { CMS_DRAFT_MIN_TIMEOUT_MS } from './plans/schema'
 import { redactValue, toOutputText, toPreview } from './redact'
 import { AgentHarnessError, type AgentRequest, type AgentStreamEvent } from './types'
 import { observeFailure } from '@/notifications/service'
@@ -499,7 +502,15 @@ const streamExistingRun = (run: {
   })
 }
 
-export const createAgentSession = async ({ req, slug }: { req: AgentRequest; slug: string }) => {
+export const createAgentSession = async ({
+  draftPlanTask,
+  req,
+  slug,
+}: {
+  draftPlanTask?: string
+  req: AgentRequest
+  slug: string
+}) => {
   const body = await readJSON(req)
   const { agent } = await resolveAgentBySlug({ req, slug })
   const now = new Date().toISOString()
@@ -508,6 +519,7 @@ export const createAgentSession = async ({ req, slug }: { req: AgentRequest; slu
     collection: 'agent-sessions',
     data: {
       agent: String(agent.id),
+      draftPlanTask,
       externalSessionID: randomUUID(),
       lastMessageAt: now,
       metadata: asPayloadJSON(redactValue(sanitizeContext(body.context))),
@@ -520,15 +532,23 @@ export const createAgentSession = async ({ req, slug }: { req: AgentRequest; slu
             : 'New session',
       user: req.user.id,
     },
-    overrideAccess: false,
+    overrideAccess: Boolean(draftPlanTask),
     req,
-    user: req.user,
+    ...(!draftPlanTask ? { user: req.user } : {}),
   })
 
   return session
 }
 
-export const listAgentSessions = async ({ req, slug }: { req: AgentRequest; slug: string }) => {
+export const listAgentSessions = async ({
+  draftPlanTask,
+  req,
+  slug,
+}: {
+  draftPlanTask?: string
+  req: AgentRequest
+  slug: string
+}) => {
   const { agent } = await resolveAgentBySlug({ req, slug })
 
   return req.payload.find({
@@ -540,9 +560,12 @@ export const listAgentSessions = async ({ req, slug }: { req: AgentRequest; slug
     sort: '-lastMessageAt',
     user: req.user,
     where: {
-      agent: {
-        equals: String(agent.id),
-      },
+      and: [
+        { agent: { equals: String(agent.id) } },
+        draftPlanTask
+          ? { and: [{ draftPlanTask: { equals: draftPlanTask } }, { user: { equals: req.user.id } }] }
+          : { draftPlanTask: { exists: false } },
+      ],
     },
   })
 }
@@ -663,7 +686,8 @@ export const sendAgentMessage = async ({
   const maxInputBytes =
     typeof resolved.agent.maxInputBytes === 'number' ? resolved.agent.maxInputBytes : 20000
   const text = assertTextInput(body.text, maxInputBytes)
-  const structuredInput = getStructuredInput(body, resolved.agent)
+  const draftPlanTask = getRelationshipID(session.draftPlanTask)
+  const structuredInput = draftPlanTask ? undefined : getStructuredInput(body, resolved.agent)
   const requestID = randomUUID()
   const startedAt = new Date()
   const idempotencyKey =
@@ -734,8 +758,16 @@ export const sendAgentMessage = async ({
   })
 
   try {
+    const draftTurn = draftPlanTask
+      ? await prepareDraftChatTurn({ agentID: String(resolved.agent.id), req, taskID: draftPlanTask, text })
+      : undefined
     const response = await invokeN8nAgent({
-      agent: resolved.agent,
+      agent: draftTurn
+        ? {
+          ...resolved.agent,
+          timeoutMS: Math.max(Number(resolved.agent.timeoutMS) || 0, CMS_DRAFT_MIN_TIMEOUT_MS),
+        }
+        : resolved.agent,
       secret: await getAgentInvocationSecret(req, String(resolved.agent.id)),
       invocation: {
         actor: {
@@ -744,10 +776,10 @@ export const sendAgentMessage = async ({
             ? req.user.roleNames.filter((role): role is string => typeof role === 'string')
             : [],
         },
-        context: sanitizeContext(body.context),
+        context: draftTurn ? { mode: 'cms-draft-edit' } : sanitizeContext(body.context),
         input: {
-          data: structuredInput,
-          text,
+          data: draftTurn?.data ?? structuredInput,
+          text: draftTurn?.instructions ?? text,
         },
         requestID,
         sessionID: session.externalSessionID,
@@ -757,27 +789,30 @@ export const sendAgentMessage = async ({
 
     const finishedAt = new Date()
     const status = response.status === 'waiting' ? 'waiting' : 'succeeded'
-    validateConfiguredSchema({
-      label: 'output',
-      schema: resolved.agent.outputSchema,
-      value: response.data ?? { content: response.content },
-    })
+    if (!draftTurn) {
+      validateConfiguredSchema({
+        label: 'output',
+        schema: resolved.agent.outputSchema,
+        value: response.data ?? { content: response.content },
+      })
+    }
 
     if (!(await isRunStillWritable(req, String(run.id)))) {
       return { run: await getRunState(req, String(run.id)), userMessage }
     }
 
+    const content = draftTurn ? await draftTurn.save(response, String(run.id)) : response.content
     const assistantMessage = await req.payload.create({
       collection: 'agent-messages',
       data: {
-        content: response.content,
+        content,
         role: 'assistant',
         run: run.id,
         sequence: sequence + 1,
         session: sessionID,
         status: status === 'waiting' ? 'pending' : 'complete',
         structuredContent: asPayloadJSON(
-          response.data ? redactValue(response.data, Infinity) : undefined,
+          !draftTurn && response.data ? redactValue(response.data, Infinity) : undefined,
         ),
       },
       overrideAccess: false,
@@ -792,7 +827,7 @@ export const sendAgentMessage = async ({
         finishedAt: status === 'succeeded' ? finishedAt.toISOString() : undefined,
         firstByteMS: finishedAt.getTime() - startedAt.getTime(),
         n8nExecutionID: response.n8nExecutionID,
-        outputPreview: toOutputText(response.data ?? response.content),
+        outputPreview: toOutputText(draftTurn ? content : response.data ?? response.content),
         sessionActiveLock: status === 'waiting' ? sessionID : `released:${run.id}`,
         status,
         usage: asPayloadJSON(response.usage ? redactValue(response.usage) : undefined),
@@ -822,7 +857,9 @@ export const sendAgentMessage = async ({
     const harnessError =
       error instanceof AgentHarnessError
         ? error
-        : new AgentHarnessError('workflow-error', 'The agent request failed.', 502)
+        : error instanceof APIError && draftPlanTask
+          ? new AgentHarnessError('workflow-error', error.message, error.status)
+          : new AgentHarnessError('workflow-error', 'The agent request failed.', 502)
 
     if (!(await isRunStillWritable(req, String(run.id)))) {
       return {
@@ -892,6 +929,9 @@ export const streamAgentMessage = async ({
   })
 
   if (!session) throw new AgentHarnessError('not-found', 'Session not found.', 404)
+  if (getRelationshipID(session.draftPlanTask)) {
+    throw new AgentHarnessError('input-validation', 'Draft edits require the JSON chat endpoint.', 400)
+  }
   if (session.status === 'waiting') {
     throw new AgentHarnessError(
       'input-validation',

@@ -31,6 +31,13 @@ export const AgentSessions: CollectionConfig = {
   fields: [
     { name: 'title', type: 'text', defaultValue: 'New session' },
     { name: 'agent', type: 'relationship', relationTo: 'agents', required: true, index: true },
+    {
+      name: 'draftPlanTask',
+      type: 'relationship',
+      relationTo: 'agent-plan-tasks',
+      index: true,
+      access: { create: () => false, update: () => false },
+    },
     { name: 'user', type: 'relationship', relationTo: 'users', required: true, index: true },
     { name: 'externalSessionID', type: 'text', required: true, unique: true, index: true },
     {

@@ -111,7 +111,9 @@ describe('agent plan endpoints', () => {
     expect(response.status).toBe(200)
     expect(body.ok).toBe(true)
     expect(body.approval).toEqual({ id: 'approval-1' })
-    expect(mockedCreateRemoteDraftPublishApproval).toHaveBeenCalledWith({ req, runID: 'run-1' })
+    expect(mockedCreateRemoteDraftPublishApproval).toHaveBeenCalledWith({
+      req, reviewCurrentDraft: true, runID: 'run-1',
+    })
     expect(req.payload.update).not.toHaveBeenCalled()
     expect(mockedRunPlanLoop).not.toHaveBeenCalled()
   })
@@ -165,5 +167,41 @@ describe('agent plan endpoints', () => {
       prompt: 'Review generated draft?',
       title: 'Draft approval',
     })
+  })
+
+  it('unlocks chat only for a confirmed page create while publishing is pending', async () => {
+    const draft = {
+      collection: 'pages', documentID: 'page-1', operation: 'create', payloadSite: 'site-1', status: 'created',
+    }
+    const req = {
+      payload: {
+        find: vi.fn(async ({ collection }: { collection: string }) => {
+          if (collection === 'agent-plan-tasks') {
+            return {
+              docs: ['run-1', 'run-2'].map((id) => ({
+                id: `task-${id}`,
+                latestRun: { id, planTask: `task-${id}`, remoteDraft: draft },
+                status: 'needs-approval',
+              })),
+            }
+          }
+          return { docs: collection === 'remote-draft-audits'
+            ? [{ payloadSite: 'site-1', remoteDocumentID: 'page-1', run: 'run-1' }]
+            : [] }
+        }),
+        findByID: vi.fn(async () => ({ agent: 'agent-1', id: 'plan-1', status: 'waiting' })),
+      },
+      routeParams: { id: 'plan-1' },
+      user: { id: 'user-1' },
+    }
+
+    const response = await getEndpoint('/:id/tasks').handler(req as never)
+    const body = await response.json()
+
+    expect(body.docs[0]).toMatchObject({
+      draftChat: { agentID: 'agent-1', siteID: 'site-1', state: 'editable' },
+      latestRun: 'run-1',
+    })
+    expect(body.docs[1]).not.toHaveProperty('draftChat')
   })
 })

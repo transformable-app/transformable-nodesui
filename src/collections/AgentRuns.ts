@@ -75,6 +75,7 @@ export const AgentRuns: CollectionConfig = {
     {
       name: 'remoteDraft',
       type: 'group',
+      access: { create: () => false, update: () => false },
       fields: [
         { name: 'payloadSite', type: 'relationship', relationTo: 'payload-sites' },
         { name: 'collection', type: 'text' },

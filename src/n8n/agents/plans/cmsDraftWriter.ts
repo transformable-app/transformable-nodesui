@@ -275,7 +275,7 @@ const getStringArray = (value: unknown): string[] | undefined =>
     ? value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
     : undefined
 
-const parseOutputBinding = (value: unknown): CMSDraftOutputBinding | null => {
+export const parseOutputBinding = (value: unknown): CMSDraftOutputBinding | null => {
   if (!isPlainObject(value)) return null
 
   const payloadSite = getString(value.payloadSite)
@@ -447,7 +447,7 @@ const prepareDraftFields = (
   }
 }
 
-const validateDraftDocumentAgainstSite = ({
+export const validateDraftDocumentAgainstSite = ({
   collection,
   document,
   mediaRequests,
@@ -542,7 +542,7 @@ const validateDraftDocumentAgainstSite = ({
   }
 }
 
-const validateDraftDocumentAgainstBinding = ({
+export const validateDraftDocumentAgainstBinding = ({
   binding,
   document,
   mediaRequests,
@@ -696,12 +696,10 @@ const getRelationshipLookupValues = (value: unknown) => {
 const resolveRelationshipValues = async ({
   binding,
   document,
-  req,
   site,
 }: {
   binding: CMSDraftOutputBinding
   document: Record<string, unknown>
-  req: PayloadRequest
   site: PayloadSite
 }) => {
   if (!binding.relationshipResolvers?.length) return
@@ -796,7 +794,7 @@ const parseCMSDraftOutput = (value: unknown): CMSDraftOutput => {
   }
 }
 
-const loadPayloadSite = async ({
+export const loadPayloadSite = async ({
   idOrSlug,
   req,
 }: {
@@ -829,7 +827,7 @@ const loadPayloadSite = async ({
   return site
 }
 
-const assertSiteCanWrite = (site: PayloadSite, collection: string) => {
+export const assertSiteCanWrite = (site: PayloadSite, collection: string) => {
   if (!site.enabled) throw new APIError('Payload site is disabled.', 400)
   if (!site.writeBackEnabled) throw new APIError('Payload site write-back is not enabled.', 400)
   if (site.companionPluginStatus !== 'connected') {
@@ -1119,7 +1117,6 @@ export const writeCMSDraftFromTaskOutput = async ({
     await resolveRelationshipValues({
       binding,
       document,
-      req,
       site,
     })
     const mediaIDs = await resolveMediaRequests({

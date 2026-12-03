@@ -1085,6 +1085,7 @@ export interface AgentApproval {
   status: 'pending' | 'consuming' | 'approved' | 'rejected' | 'expired' | 'failed';
   approvalType: 'n8n-resume' | 'remote-draft-publish';
   prompt?: string | null;
+  draftRevision?: string | null;
   resumeURL?: string | null;
   responsePayload?:
     | {
@@ -1184,6 +1185,7 @@ export interface AgentSession {
   id: string;
   title?: string | null;
   agent: string | Agent;
+  draftPlanTask?: (string | null) | AgentPlanTask;
   user: string | User;
   externalSessionID: string;
   status: 'active' | 'waiting' | 'completed' | 'failed' | 'cancelled';
@@ -1199,117 +1201,6 @@ export interface AgentSession {
     | boolean
     | null;
   expiresAt?: string | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "users".
- */
-export interface User {
-  id: string;
-  name?: string | null;
-  /**
-   * Assign one or more roles to this user.
-   */
-  roles?: (string | Role)[] | null;
-  roleNames?: string[] | null;
-  updatedAt: string;
-  createdAt: string;
-  enableAPIKey?: boolean | null;
-  apiKey?: string | null;
-  apiKeyIndex?: string | null;
-  hasAPIKey?: boolean | null;
-  email: string;
-  resetPasswordToken?: string | null;
-  resetPasswordExpiration?: string | null;
-  salt?: string | null;
-  hash?: string | null;
-  resetPasswordRequestedAt?: string | null;
-  loginAttempts?: number | null;
-  lockUntil?: string | null;
-  sessions?:
-    | {
-        id: string;
-        createdAt?: string | null;
-        expiresAt: string;
-      }[]
-    | null;
-  password?: string | null;
-  collection: 'users';
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "agent-plans".
- */
-export interface AgentPlan {
-  id: string;
-  title: string;
-  objective: string;
-  slug: string;
-  agent: string | Agent;
-  session?: (string | null) | AgentSession;
-  createdBy: string | User;
-  status:
-    | 'draft'
-    | 'validating'
-    | 'queued'
-    | 'running'
-    | 'waiting'
-    | 'paused'
-    | 'succeeded'
-    | 'failed'
-    | 'cancelled'
-    | 'blocked'
-    | 'timed-out';
-  mode: 'sequential' | 'dependency' | 'manual';
-  submittedInput?:
-    | {
-        [k: string]: unknown;
-      }
-    | unknown[]
-    | string
-    | number
-    | boolean
-    | null;
-  sharedContext?:
-    | {
-        [k: string]: unknown;
-      }
-    | unknown[]
-    | string
-    | number
-    | boolean
-    | null;
-  /**
-   * Default CMS draft target binding inherited by cms-draft tasks unless a task overrides it.
-   */
-  outputBinding?:
-    | {
-        [k: string]: unknown;
-      }
-    | unknown[]
-    | string
-    | number
-    | boolean
-    | null;
-  limits: {
-    maxIterations: number;
-    maxConcurrentTasks: number;
-    maxTaskAttempts: number;
-    timeoutMS: number;
-  };
-  approvalPolicy?: {
-    requireBeforeStart?: boolean | null;
-    requireBeforeWrite?: boolean | null;
-    requireOnRisk?: boolean | null;
-  };
-  startedAt?: string | null;
-  finishedAt?: string | null;
-  lastRunAt?: string | null;
-  summary?: string | null;
-  errorCode?: string | null;
-  errorMessage?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1391,6 +1282,117 @@ export interface AgentPlanTask {
   finishedAt?: string | null;
   updatedAt: string;
   createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "agent-plans".
+ */
+export interface AgentPlan {
+  id: string;
+  title: string;
+  objective: string;
+  slug: string;
+  agent: string | Agent;
+  session?: (string | null) | AgentSession;
+  createdBy: string | User;
+  status:
+    | 'draft'
+    | 'validating'
+    | 'queued'
+    | 'running'
+    | 'waiting'
+    | 'paused'
+    | 'succeeded'
+    | 'failed'
+    | 'cancelled'
+    | 'blocked'
+    | 'timed-out';
+  mode: 'sequential' | 'dependency' | 'manual';
+  submittedInput?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  sharedContext?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Default CMS draft target binding inherited by cms-draft tasks unless a task overrides it.
+   */
+  outputBinding?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  limits: {
+    maxIterations: number;
+    maxConcurrentTasks: number;
+    maxTaskAttempts: number;
+    timeoutMS: number;
+  };
+  approvalPolicy?: {
+    requireBeforeStart?: boolean | null;
+    requireBeforeWrite?: boolean | null;
+    requireOnRisk?: boolean | null;
+  };
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  lastRunAt?: string | null;
+  summary?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "users".
+ */
+export interface User {
+  id: string;
+  name?: string | null;
+  /**
+   * Assign one or more roles to this user.
+   */
+  roles?: (string | Role)[] | null;
+  roleNames?: string[] | null;
+  updatedAt: string;
+  createdAt: string;
+  enableAPIKey?: boolean | null;
+  apiKey?: string | null;
+  apiKeyIndex?: string | null;
+  hasAPIKey?: boolean | null;
+  email: string;
+  resetPasswordToken?: string | null;
+  resetPasswordExpiration?: string | null;
+  salt?: string | null;
+  hash?: string | null;
+  resetPasswordRequestedAt?: string | null;
+  loginAttempts?: number | null;
+  lockUntil?: string | null;
+  sessions?:
+    | {
+        id: string;
+        createdAt?: string | null;
+        expiresAt: string;
+      }[]
+    | null;
+  password?: string | null;
+  collection: 'users';
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -2497,6 +2499,7 @@ export interface AgentApprovalsSelect<T extends boolean = true> {
   status?: T;
   approvalType?: T;
   prompt?: T;
+  draftRevision?: T;
   resumeURL?: T;
   responsePayload?: T;
   resolvedBy?: T;
@@ -2630,6 +2633,7 @@ export interface AgentPlanTasksSelect<T extends boolean = true> {
 export interface AgentSessionsSelect<T extends boolean = true> {
   title?: T;
   agent?: T;
+  draftPlanTask?: T;
   user?: T;
   externalSessionID?: T;
   status?: T;

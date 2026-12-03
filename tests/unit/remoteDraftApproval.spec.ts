@@ -4,13 +4,16 @@ import {
   createRemoteDraftPublishApproval,
   resolveRemoteDraftPublishApproval,
 } from '@/n8n/agents/plans/remoteDraftApproval'
-import { publishDraftDocument } from '@/payloadSites/client'
+import { publishDraftDocument, readDraftDocument } from '@/payloadSites/client'
 
-vi.mock('@/payloadSites/client', () => ({
+vi.mock('@/payloadSites/client', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/payloadSites/client')>(),
   publishDraftDocument: vi.fn(),
+  readDraftDocument: vi.fn(),
 }))
 
 const mockedPublishDraftDocument = vi.mocked(publishDraftDocument)
+const mockedReadDraftDocument = vi.mocked(readDraftDocument)
 
 describe('remote draft publish approvals', () => {
   beforeEach(() => {
@@ -140,5 +143,43 @@ describe('remote draft publish approvals', () => {
         }),
       ]),
     )
+  })
+
+  it.each([true, false])('only publishes the reviewed Profile revision (current: %s)', async (current) => {
+    const reviewedTag = `"profile-draft-${'a'.repeat(64)}"`
+    const nextTag = `"profile-draft-${'b'.repeat(64)}"`
+    mockedReadDraftDocument.mockResolvedValue({
+      document: { _status: 'draft', id: 'remote-1' },
+      etag: current ? reviewedTag : nextTag,
+    })
+    const site = { id: 'site-1', baseURL: 'https://target.test' }
+    const req = {
+      payload: {
+        create: vi.fn(),
+        findByID: vi.fn(async ({ collection }: { collection: string }) =>
+          collection === 'payload-sites' ? site : {
+            id: 'run-1',
+            remoteDraft: {
+              collection: 'pages', documentID: 'remote-1', payloadSite: 'site-1', status: 'created',
+            },
+          },
+        ),
+        update: vi.fn(),
+      },
+    }
+    const publish = resolveRemoteDraftPublishApproval({
+      approval: { id: 'approval-1', run: 'run-1', draftRevision: reviewedTag } as never,
+      approved: true,
+      req: req as never,
+    })
+    if (current) {
+      await expect(publish).resolves.toBeUndefined()
+      expect(mockedPublishDraftDocument).toHaveBeenCalledWith({
+        collection: 'pages', id: 'remote-1', ifMatch: reviewedTag, site,
+      })
+    } else {
+      await expect(publish).rejects.toMatchObject({ status: 409 })
+      expect(mockedPublishDraftDocument).not.toHaveBeenCalled()
+    }
   })
 })

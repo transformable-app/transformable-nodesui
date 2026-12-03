@@ -1,8 +1,9 @@
 'use client'
 
 import { Check, Loader2, Pause, Play, RefreshCcw, Send, Square, XCircle } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { AgentChatClient } from '@/blocks/AgentChat/Component.client'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -28,6 +29,12 @@ type PayloadSiteOption = {
 }
 
 type PlanTask = {
+  draftChat?: {
+    agentID: string | null
+    reviewURL?: string
+    siteID: string | null
+    state: 'editable' | 'published'
+  }
   errorMessage?: string | null
   id: string
   outputPreview?: string | null
@@ -64,7 +71,7 @@ const planObjectives = [
   },
 ] as const
 
-const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'blocked', 'timed-out'])
+const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'blocked', 'timed-out', 'skipped'])
 
 const getTaskStatusClass = (status?: string | null) => {
   if (status === 'succeeded') return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
@@ -130,26 +137,31 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
   const [approvingTaskID, setApprovingTaskID] = useState<string | null>(null)
   const [resolvingApprovalID, setResolvingApprovalID] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (selectedSite?.allowedCollections[0] && !selectedSite.allowedCollections.includes(collection)) {
-      setCollection(selectedSite.allowedCollections[0])
-    }
-  }, [collection, selectedSite])
+  const activePlanID = useRef<string | undefined>(undefined)
+  const latestPoll = useRef(0)
+  const appliedPoll = useRef(0)
+  const planFieldsDisabled = isSubmitting || Boolean(plan?.id)
+  const planFinished = Boolean(plan?.status && terminalStatuses.has(plan.status)) ||
+    (tasks.length > 0 && tasks.every(({ status }) => status && terminalStatuses.has(status)))
 
   const loadTasks = useCallback(
     async (planID = plan?.id) => {
-      if (!planID) return
+      if (!planID || planID !== activePlanID.current) return
+      const poll = ++latestPoll.current
+      const canApply = () => activePlanID.current === planID && appliedPoll.current < poll
       setIsPolling(true)
       try {
         const response = await fetch(`/api/agent-plans/${planID}/tasks`)
         const data = (await response.json()) as { docs?: PlanTask[]; error?: string }
         if (!response.ok) throw new Error(data.error || 'Could not load plan tasks.')
-        setTasks(Array.isArray(data.docs) ? data.docs : [])
+        if (canApply()) {
+          appliedPoll.current = poll
+          setTasks(Array.isArray(data.docs) ? data.docs : [])
+        }
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'Could not load plan tasks.')
+        if (canApply()) setError(loadError instanceof Error ? loadError.message : 'Could not load plan tasks.')
       } finally {
-        setIsPolling(false)
+        if (activePlanID.current === planID && latestPoll.current === poll) setIsPolling(false)
       }
     },
     [plan?.id],
@@ -168,6 +180,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
     setError(null)
     const response = await fetch(`/api/agent-plans/${plan.id}/${action}`, { method: 'POST' })
     const data = (await response.json()) as { error?: string; plan?: PlanState }
+    if (activePlanID.current !== plan.id) return
     if (!response.ok) {
       setError(data.error || `Could not ${action} plan.`)
       return
@@ -213,6 +226,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
       void loadTasks(plan.id)
     } catch (approvalError) {
       setError(approvalError instanceof Error ? approvalError.message : 'Could not resolve approval.')
+      void loadTasks(plan.id)
     } finally {
       setResolvingApprovalID(null)
     }
@@ -235,6 +249,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
   }
 
   const submitPlan = async () => {
+    if (planFieldsDisabled) return
     setError(null)
     setIsSubmitting(true)
 
@@ -297,6 +312,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
       if (!response.ok) {
         throw new Error(data.error || data.errors?.join(' ') || 'Could not start plan.')
       }
+      activePlanID.current = data.plan?.id
       if (data.plan) setPlan(data.plan)
       setTasks(Array.isArray(data.tasks) ? data.tasks : [])
       if (data.plan?.id) void loadTasks(data.plan.id)
@@ -307,7 +323,28 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
     }
   }
 
+  const prepareNewPlan = () => {
+    activePlanID.current = undefined
+    setPlan(null)
+    setTasks([])
+    setIsPolling(false)
+    setError(null)
+  }
+
   const outputPreview = [...tasks].reverse().find((task) => task.outputPreview)?.outputPreview
+  const draftTask = tasks.find((task) => task.draftChat)
+  const draftSiteName = payloadSites.find(({ id }) => id === draftTask?.draftChat?.siteID)?.name
+  const draftAgentID = draftTask?.draftChat?.agentID
+  const draftAgent = useMemo(() => {
+    const agent = agents.find(({ id }) => id === draftAgentID)
+    return agent && {
+      name: agent.name,
+      placeholder: 'Ask for changes to this draft',
+      slug: agent.slug,
+      streamingEnabled: false,
+    }
+  }, [agents, draftAgentID])
+  const refreshAfterChat = useCallback(() => { void loadTasks() }, [loadTasks])
 
   return (
     <Card className="overflow-hidden">
@@ -330,7 +367,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
           <div className="space-y-2">
             <Label htmlFor="agent-plan-agent">Agent</Label>
             <select
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={planFieldsDisabled}
               id="agent-plan-agent"
               onChange={(event) => changeAgent(event.target.value)}
               value={agentID}
@@ -345,10 +383,16 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
           <div className="space-y-2">
             <Label htmlFor="agent-plan-site">Payload Site</Label>
             <select
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={planFieldsDisabled}
               id="agent-plan-site"
               onChange={(event) => {
-                setSiteID(event.target.value)
+                const nextSiteID = event.target.value
+                const nextSite = payloadSites.find(({ id, slug }) => id === nextSiteID || slug === nextSiteID)
+                setSiteID(nextSiteID)
+                setCollection((current) => nextSite?.allowedCollections.includes(current)
+                  ? current
+                  : nextSite?.allowedCollections[0] ?? '')
                 clearTargetOptions()
               }}
               value={siteID}
@@ -367,7 +411,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
           <div className="space-y-2">
             <Label htmlFor="agent-plan-objective">Plan objective</Label>
             <select
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={planFieldsDisabled}
               id="agent-plan-objective"
               onChange={(event) => setObjectiveID(event.target.value)}
               value={objectiveID}
@@ -382,7 +427,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
           <div className="space-y-2">
             <Label htmlFor="agent-plan-collection">Collection</Label>
             <select
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={planFieldsDisabled}
               id="agent-plan-collection"
               onChange={(event) => {
                 setCollection(event.target.value)
@@ -402,6 +448,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
         <div className="space-y-2">
           <Label htmlFor="agent-plan-instructions">Task instructions</Label>
           <Textarea
+            disabled={planFieldsDisabled}
             id="agent-plan-instructions"
             onChange={(event) => setInstructions(event.target.value)}
             rows={6}
@@ -417,6 +464,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                 <div className="space-y-2">
                   <Label htmlFor="agent-plan-fields">Allowed fields</Label>
                   <Textarea
+                    disabled={planFieldsDisabled}
                     id="agent-plan-fields"
                     onChange={(event) => setAllowedFields(event.target.value)}
                     rows={3}
@@ -426,6 +474,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                 <div className="space-y-2">
                   <Label htmlFor="agent-plan-blocks">Allowed blocks</Label>
                   <Input
+                    disabled={planFieldsDisabled}
                     id="agent-plan-blocks"
                     onChange={(event) => setAllowedBlocks(event.target.value)}
                     placeholder="hero, content"
@@ -436,6 +485,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
               <div className="space-y-2">
                 <Label htmlFor="agent-plan-resolvers">Relationship resolvers JSON</Label>
                 <Textarea
+                  disabled={planFieldsDisabled}
                   id="agent-plan-resolvers"
                   onChange={(event) => setRelationshipResolvers(event.target.value)}
                   placeholder='{"relationshipResolvers":[{"targetPath":"category","collection":"categories","matchField":"slug"}]}'
@@ -446,7 +496,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
               <label className="flex items-center gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
                 <input
                   checked={demoApproval}
-                  className="h-4 w-4"
+                  className="h-4 w-4 disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={planFieldsDisabled}
                   onChange={(event) => setDemoApproval(event.target.checked)}
                   type="checkbox"
                 />
@@ -459,10 +510,16 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!selectedAgent || !selectedSite || !selectedSite.allowedCollections.includes(collection) || isSubmitting} onClick={submitPlan} type="button">
-            {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-            Start plan
-          </Button>
+          {plan?.id && planFinished ? (
+            <Button disabled={Boolean(approvingTaskID || resolvingApprovalID)} onClick={prepareNewPlan} type="button">
+              New plan
+            </Button>
+          ) : (
+            <Button disabled={!selectedAgent || !selectedSite || !selectedSite.allowedCollections.includes(collection) || planFieldsDisabled} onClick={submitPlan} type="button">
+              {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+              Start plan
+            </Button>
+          )}
           <Button disabled={!plan?.id || isPolling} onClick={() => loadTasks()} type="button" variant="secondary">
             <RefreshCcw className={cn('mr-2 h-4 w-4', isPolling && 'animate-spin')} />
             Refresh
@@ -480,6 +537,29 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
             Cancel
           </Button>
         </div>
+
+        {plan && draftTask?.draftChat && draftAgent ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-medium text-emerald-700 dark:text-emerald-400" role="status">
+              <Check className="h-4 w-4" />
+              {draftTask.draftChat.state === 'published' ? 'Page published' :
+                draftSiteName ? `Draft saved to ${draftSiteName}` : 'Remote draft saved'}
+            </div>
+            {draftTask.draftChat.state === 'editable' && draftTask.draftChat.reviewURL ? (
+              <a className="text-sm underline" href={draftTask.draftChat.reviewURL} rel="noreferrer" target="_blank">
+                Review draft
+              </a>
+            ) : null}
+            <AgentChatClient
+              agent={draftAgent}
+              key={`${plan.id}:${draftTask.id}`}
+              onTurnSettled={refreshAfterChat}
+              readOnly={draftTask.draftChat.state === 'published'}
+              sessionsEndpoint={`/api/agent-plans/${encodeURIComponent(plan.id)}/tasks/${encodeURIComponent(draftTask.id)}/draft-sessions`}
+              title="Edit page with chat"
+            />
+          </div>
+        ) : null}
 
         <div className="overflow-hidden rounded-lg border">
           <div className="grid grid-cols-[130px_1fr_170px] border-b bg-muted px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
@@ -504,7 +584,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                   <span className={cn('rounded-full border px-2 py-1 text-center text-xs font-medium', getTaskStatusClass(task.status))}>
                     {task.status || 'pending'}
                   </span>
-                  {task.status === 'needs-approval' && !task.pendingApproval ? (
+                  {(task.status === 'needs-approval' || task.draftChat?.state === 'editable') && !task.pendingApproval ? (
                     <Button
                       disabled={approvingTaskID === (task.taskID || task.id)}
                       onClick={() => approveTask(task)}
@@ -517,7 +597,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                       ) : (
                         <Check className="mr-2 h-3.5 w-3.5" />
                       )}
-                      Approve
+                      {task.draftChat?.state === 'editable' ? 'Request publish approval' : 'Approve'}
                     </Button>
                   ) : null}
                   {task.pendingApproval ? (
@@ -534,7 +614,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                         ) : (
                           <Check className="mr-2 h-3.5 w-3.5" />
                         )}
-                        Yes
+                        {task.draftChat?.state === 'editable' ? 'Publish' : 'Yes'}
                       </Button>
                       <Button
                         disabled={resolvingApprovalID === task.pendingApproval.id}
@@ -543,7 +623,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                         type="button"
                         variant="outline"
                       >
-                        No
+                        {task.draftChat?.state === 'editable' ? 'Reject' : 'No'}
                       </Button>
                     </div>
                   ) : null}

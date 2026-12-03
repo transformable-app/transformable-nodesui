@@ -1,7 +1,7 @@
 import { APIError, type PayloadRequest } from 'payload'
 
 import type { AgentApproval, AgentRun } from '@/payload-types'
-import { publishDraftDocument } from '@/payloadSites/client'
+import { getDraftRevision, publishDraftDocument, readDraftDocument } from '@/payloadSites/client'
 
 import { createRemoteDraftAudit } from './remoteDraftAudit'
 
@@ -19,6 +19,18 @@ const getRelationshipID = (value: unknown): string | null => {
 
 const getRemoteDraft = (run: AgentRun) =>
   run.remoteDraft && typeof run.remoteDraft === 'object' ? run.remoteDraft : null
+
+const isCreatedPage = (draft: NonNullable<AgentRun['remoteDraft']>) =>
+  draft.collection === 'pages' && draft.operation === 'create' && !draft.locale && !draft.tenant
+
+const getInitialDraftRevision = (draft: NonNullable<AgentRun['remoteDraft']>) => {
+  if (!isCreatedPage(draft)) return undefined
+  const response = draft.response
+  const doc = response && typeof response === 'object' && 'doc' in response ? response.doc : response
+  return doc && typeof doc === 'object' && 'updatedAt' in doc && typeof doc.updatedAt === 'string'
+    ? `updatedAt:${doc.updatedAt}`
+    : undefined
+}
 
 const refreshPlanStatusAfterApproval = async ({
   planID,
@@ -64,9 +76,11 @@ const refreshPlanStatusAfterApproval = async ({
 
 export const createRemoteDraftPublishApproval = async ({
   req,
+  reviewCurrentDraft = false,
   runID,
 }: {
   req: PayloadRequest
+  reviewCurrentDraft?: boolean
   runID: string
 }) => {
   const run = await req.payload.findByID({
@@ -100,6 +114,17 @@ export const createRemoteDraftPublishApproval = async ({
   })
   if (existingApproval.docs[0]) return existingApproval.docs[0]
 
+  const siteID = getRelationshipID(remoteDraft.payloadSite)
+  let draftRevision = getInitialDraftRevision(remoteDraft)
+  if (reviewCurrentDraft && isCreatedPage(remoteDraft) && siteID && remoteDraft.documentID) {
+    const site = await req.payload.findByID({
+      collection: 'payload-sites', depth: 0, id: siteID, overrideAccess: true, req,
+    })
+    draftRevision = getDraftRevision(await readDraftDocument({
+      collection: 'pages', id: remoteDraft.documentID, site,
+    }))
+  }
+
   const reviewURL =
     typeof remoteDraft.previewURL === 'string' && remoteDraft.previewURL
       ? remoteDraft.previewURL
@@ -112,6 +137,7 @@ export const createRemoteDraftPublishApproval = async ({
     data: {
       agent: agentID,
       approvalType: 'remote-draft-publish',
+      draftRevision,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       prompt: `Review and publish the generated ${remoteDraft.collection || 'document'} draft${
         reviewURL ? `: ${reviewURL}` : '.'
@@ -192,10 +218,20 @@ export const resolveRemoteDraftPublishApproval = async ({
   const attemptedAt = new Date().toISOString()
 
   try {
-    const publishResponse = await publishDraftDocument({
+    const remote = {
       collection: remoteDraft.collection,
       id: remoteDraft.documentID,
       site: payloadSite,
+    }
+    const draftRevision = approval.draftRevision ?? getInitialDraftRevision(remoteDraft)
+    const current = draftRevision ? await readDraftDocument(remote) : undefined
+    if (current && draftRevision !== getDraftRevision(current) &&
+      draftRevision !== `updatedAt:${current.document.updatedAt}`) {
+      throw new APIError('The draft has changed since approval was requested. Review it and request publish approval again.', 409, null, true)
+    }
+    const publishResponse = await publishDraftDocument({
+      ...remote,
+      ...(current?.etag ? { ifMatch: current.etag } : {}),
     })
 
     await req.payload.update({

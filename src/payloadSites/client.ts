@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { APIError } from 'payload'
 
 import { getPayloadAPIKeyAuthHeader } from './auth'
@@ -87,12 +88,14 @@ export const writeDraftDocument = async ({
   collection,
   data,
   id,
+  ifMatch,
   operation,
   site,
 }: {
   collection: string
   data: Record<string, unknown>
   id?: string
+  ifMatch?: string | null
   operation: 'create' | 'update'
   site: PayloadSiteConfig
 }) => {
@@ -100,7 +103,7 @@ export const writeDraftDocument = async ({
   const encodedID = id ? `/${encodeURIComponent(id)}` : ''
   const endpoint = buildPayloadSiteEndpoint({
     baseURL: site.baseURL,
-    path: `/api/${encodedCollection}${encodedID}?draft=true`,
+    path: `/api/${encodedCollection}${encodedID}?draft=true${ifMatch ? '&depth=0' : ''}`,
   })
 
   const response = await fetch(endpoint, {
@@ -109,11 +112,16 @@ export const writeDraftDocument = async ({
       accept: 'application/json',
       authorization: getPayloadAPIKeyAuthHeader(site),
       'content-type': 'application/json',
+      ...(ifMatch ? { 'if-match': ifMatch } : {}),
     },
     method: operation === 'create' ? 'POST' : 'PATCH',
+    ...(ifMatch ? { redirect: 'error' } : {}),
   })
 
   if (!response.ok) {
+    if (ifMatch && (response.status === 409 || response.status === 412)) {
+      throw new APIError('The draft changed while the agent was editing. Try again with the latest version.', response.status)
+    }
     const fallback = `Payload site draft write failed with ${response.status}.`
     if (response.status >= 500) {
       throw new APIError(`${fallback} Check the target Payload server logs for the failed request.`, response.status)
@@ -141,13 +149,62 @@ export const writeDraftDocument = async ({
   return body as Record<string, unknown>
 }
 
-export const publishDraftDocument = async ({
+export const readDraftDocument = async ({
   collection,
   id,
   site,
 }: {
   collection: string
   id: string
+  site: PayloadSiteConfig
+}) => {
+  const endpoint = buildPayloadSiteEndpoint({
+    baseURL: site.baseURL,
+    path: `/api/${encodeURIComponent(collection)}/${encodeURIComponent(id)}?draft=true&depth=0`,
+  })
+  const response = await fetch(endpoint, {
+    cache: 'no-store',
+    headers: {
+      accept: 'application/json',
+      authorization: getPayloadAPIKeyAuthHeader(site),
+    },
+    redirect: 'error',
+  })
+  if (!response.ok) {
+    throw new APIError(`Could not read the remote draft (HTTP ${response.status}).`, response.status)
+  }
+  const document = await readJSON(response)
+  if (!document || typeof document !== 'object' || Array.isArray(document) || !('id' in document) || String(document.id) !== id) {
+    throw new APIError('The remote draft response did not match the saved page.', 502)
+  }
+  if (!('_status' in document) || document._status !== 'draft') {
+    throw new APIError('This page is no longer a draft.', 409)
+  }
+  const etag = response.headers.get('etag')
+  return {
+    document: document as Record<string, unknown>,
+    etag: etag && /^"profile-draft-[a-f0-9]{64}"$/.test(etag) ? etag : null,
+  }
+}
+
+export const getDraftRevision = ({ document, etag }: Awaited<ReturnType<typeof readDraftDocument>>) =>
+  etag ?? createHash('sha256')
+    .update(JSON.stringify(document, (_key, value: unknown) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+        : value,
+    ))
+    .digest('hex')
+
+export const publishDraftDocument = async ({
+  collection,
+  id,
+  ifMatch,
+  site,
+}: {
+  collection: string
+  id: string
+  ifMatch?: string | null
   site: PayloadSiteConfig
 }) => {
   const endpoint = buildPayloadSiteEndpoint({
@@ -161,8 +218,10 @@ export const publishDraftDocument = async ({
       accept: 'application/json',
       authorization: getPayloadAPIKeyAuthHeader(site),
       'content-type': 'application/json',
+      ...(ifMatch ? { 'if-match': ifMatch } : {}),
     },
     method: 'PATCH',
+    ...(ifMatch ? { redirect: 'error' } : {}),
   })
 
   if (!response.ok) {
