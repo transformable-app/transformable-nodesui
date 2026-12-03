@@ -84,6 +84,28 @@ export const fetchSchemaProfile = async (site: PayloadSiteConfig) => {
   return validation
 }
 
+export const getPayloadSiteAPIUser = async (site: PayloadSiteConfig) => {
+  const collection = site.apiKeyAuthCollection?.trim() || 'users'
+  const params = new URLSearchParams({ depth: '0', 'select[roles]': 'true', 'select[roleNames]': 'true' })
+  const endpoint = buildPayloadSiteEndpoint({
+    baseURL: site.baseURL,
+    path: `/api/${encodeURIComponent(collection)}/me?${params.toString()}`,
+  })
+  const response = await fetch(endpoint, {
+    cache: 'no-store',
+    headers: {
+      accept: 'application/json',
+      authorization: getPayloadAPIKeyAuthHeader(site),
+    },
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+  })
+  if (!response.ok) return undefined
+  const result = await readJSON(response)
+  if (!result || typeof result !== 'object' || !('user' in result)) return undefined
+  return result.user
+}
+
 export const writeDraftDocument = async ({
   collection,
   data,

@@ -2,7 +2,13 @@ import { APIError } from 'payload'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PayloadSite } from '@/payload-types'
-import { findRemoteDocumentID, readDraftDocument, uploadMediaDocument, writeDraftDocument } from '@/payloadSites/client'
+import {
+  findRemoteDocumentID,
+  getPayloadSiteAPIUser,
+  readDraftDocument,
+  uploadMediaDocument,
+  writeDraftDocument,
+} from '@/payloadSites/client'
 import { readFile } from 'fs/promises'
 
 import { writeCMSDraftFromTaskOutput } from '@/n8n/agents/plans/cmsDraftWriter'
@@ -13,12 +19,14 @@ vi.mock('fs/promises', () => ({
 
 vi.mock('@/payloadSites/client', () => ({
   findRemoteDocumentID: vi.fn(),
+  getPayloadSiteAPIUser: vi.fn(),
   readDraftDocument: vi.fn(),
   uploadMediaDocument: vi.fn(),
   writeDraftDocument: vi.fn(),
 }))
 
 const mockedFindRemoteDocumentID = vi.mocked(findRemoteDocumentID)
+const mockedGetPayloadSiteAPIUser = vi.mocked(getPayloadSiteAPIUser)
 const mockedReadDraftDocument = vi.mocked(readDraftDocument)
 const mockedUploadMediaDocument = vi.mocked(uploadMediaDocument)
 const mockedWriteDraftDocument = vi.mocked(writeDraftDocument)
@@ -166,6 +174,7 @@ describe('cms-draft remote writer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.unstubAllGlobals()
+    mockedGetPayloadSiteAPIUser.mockResolvedValue(undefined)
     mockedWriteDraftDocument.mockResolvedValue({
       id: 'remote-doc-1',
       version: { id: 'version-1' },
@@ -583,6 +592,24 @@ describe('cms-draft remote writer', () => {
     })
     expect(mockedReadDraftDocument).not.toHaveBeenCalled()
     expect(req.payload.update).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { user: { roles: [], roleNames: [] }, message: 'no assigned role' },
+    { user: { roleNames: [] }, message: 'no assigned role' },
+    { user: null, message: 'did not authenticate' },
+  ])('stops a Profiles create when its API account cannot read drafts', async ({ user, message }) => {
+    const site = profilesSite()
+    const req = makeReq(site)
+    mockedGetPayloadSiteAPIUser.mockResolvedValueOnce(user)
+
+    await expect(writeCMSDraftFromTaskOutput({
+      output: output({ target: { collection: 'pages', operation: 'create', payloadSite: site.slug } }),
+      outputBinding: { collection: 'pages', payloadSite: site.slug },
+      req: req as never,
+      runID: 'run-1',
+    })).rejects.toMatchObject({ message: expect.stringContaining(message), retryable: false })
+    expect(mockedWriteDraftDocument).not.toHaveBeenCalled()
   })
 
   it('fetches allowed media URLs, uploads media, and writes the uploaded media id into the document', async () => {

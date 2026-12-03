@@ -4,7 +4,13 @@ import path from 'path'
 import { APIError, type PayloadRequest } from 'payload'
 import { slugify } from 'payload/shared'
 
-import { findRemoteDocumentID, readDraftDocument, uploadMediaDocument, writeDraftDocument } from '@/payloadSites/client'
+import {
+  findRemoteDocumentID,
+  getPayloadSiteAPIUser,
+  readDraftDocument,
+  uploadMediaDocument,
+  writeDraftDocument,
+} from '@/payloadSites/client'
 import type { AgentArtifact, Media, PayloadSite } from '@/payload-types'
 
 import { createRemoteDraftAudit } from './remoteDraftAudit'
@@ -1102,6 +1108,24 @@ export const writeCMSDraftFromTaskOutput = async ({
 
   try {
     assertSiteCanWrite(site, draft.target.collection)
+    if (site.slug === 'profiles' && draft.target.collection === 'pages' && draft.target.operation === 'create') {
+      const apiUser = await getPayloadSiteAPIUser(site).catch(() => undefined)
+      if (apiUser === null) {
+        throw new CMSDraftWriteError('Profiles did not authenticate the saved API key.', false)
+      }
+      if (isPlainObject(apiUser)) {
+        const roleNames = getStringArray(apiUser.roleNames)
+        const hasAdminRole = roleNames?.some((role) => role.trim().toLowerCase() === 'admin')
+        const rolesReported = Object.hasOwn(apiUser, 'roles') || Array.isArray(apiUser.roleNames)
+        const hasAssignedRole = Array.isArray(apiUser.roles) && apiUser.roles.some(getRelationshipID)
+        if (rolesReported && !hasAdminRole && !hasAssignedRole) {
+          throw new CMSDraftWriteError(
+            'The Profiles API key belongs to a user with no assigned role. Use a Profiles account that can read page drafts.',
+            false,
+          )
+        }
+      }
+    }
     if (draft.target.operation === 'create') addCreateSlug(document, site, binding)
     validateDraftDocumentAgainstSite({
       collection: draft.target.collection,
@@ -1257,6 +1281,7 @@ export const writeCMSDraftFromTaskOutput = async ({
     }
 
     const retryable =
+      (!(error instanceof CMSDraftWriteError) || error.retryable) &&
       !remoteWriteCompleted &&
       (!remoteWriteRequestStarted ||
         (error instanceof APIError && (error.status === 400 || error.status === 422)))
