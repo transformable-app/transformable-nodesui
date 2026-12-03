@@ -325,6 +325,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
 
   const prepareNewPlan = () => {
     activePlanID.current = undefined
+    setInstructions('')
     setPlan(null)
     setTasks([])
     setIsPolling(false)
