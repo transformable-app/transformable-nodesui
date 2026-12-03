@@ -28,9 +28,11 @@ describe('agent plan endpoints', () => {
     mockedRunPlanLoop.mockResolvedValue({ dispatched: 1, planID: 'plan-1' } as never)
   })
 
-  it('approves a plan task and resumes the plan loop', async () => {
+  it.each([true, false])('only resumes when this request claims the approval (claimed: %s)', async (claimed) => {
+    const updateOne = vi.fn(async () => claimed ? { id: 'task-doc-1', status: 'pending' } : null)
     const req = {
       payload: {
+        db: { updateOne },
         find: vi.fn(async () => ({ docs: [] })),
         findByID: vi.fn(async ({ collection }: { collection: string }) => {
           if (collection === 'agent-plans') return { id: 'plan-1', status: 'waiting' }
@@ -56,16 +58,22 @@ describe('agent plan endpoints', () => {
     const response = await getEndpoint('/:id/tasks/:taskID/approve').handler(req as never)
     const body = await response.json()
 
-    expect(response.status).toBe(200)
-    expect(body.ok).toBe(true)
-    expect(req.payload.update).toHaveBeenCalledWith(
+    expect(response.status).toBe(claimed ? 200 : 409)
+    expect(updateOne).toHaveBeenCalledWith(
       expect.objectContaining({
         collection: 'agent-plan-tasks',
-        data: { status: 'pending' },
-        id: 'task-doc-1',
+        data: expect.objectContaining({ status: 'pending' }),
+        where: {
+          and: [{ id: { equals: 'task-doc-1' } }, { status: { equals: 'needs-approval' } }],
+        },
       }),
     )
-    expect(mockedRunPlanLoop).toHaveBeenCalledWith({ planID: 'plan-1', req })
+    if (claimed) {
+      expect(body.ok).toBe(true)
+      expect(mockedRunPlanLoop).toHaveBeenCalledWith({ planID: 'plan-1', req })
+    } else {
+      expect(mockedRunPlanLoop).not.toHaveBeenCalled()
+    }
   })
 
   it('creates a Payload approval for an already-created remote draft without rerunning the agent', async () => {

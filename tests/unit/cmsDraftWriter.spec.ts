@@ -2,7 +2,7 @@ import { APIError } from 'payload'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PayloadSite } from '@/payload-types'
-import { findRemoteDocumentID, uploadMediaDocument, writeDraftDocument } from '@/payloadSites/client'
+import { findRemoteDocumentID, readDraftDocument, uploadMediaDocument, writeDraftDocument } from '@/payloadSites/client'
 import { readFile } from 'fs/promises'
 
 import { writeCMSDraftFromTaskOutput } from '@/n8n/agents/plans/cmsDraftWriter'
@@ -13,11 +13,13 @@ vi.mock('fs/promises', () => ({
 
 vi.mock('@/payloadSites/client', () => ({
   findRemoteDocumentID: vi.fn(),
+  readDraftDocument: vi.fn(),
   uploadMediaDocument: vi.fn(),
   writeDraftDocument: vi.fn(),
 }))
 
 const mockedFindRemoteDocumentID = vi.mocked(findRemoteDocumentID)
+const mockedReadDraftDocument = vi.mocked(readDraftDocument)
 const mockedUploadMediaDocument = vi.mocked(uploadMediaDocument)
 const mockedWriteDraftDocument = vi.mocked(writeDraftDocument)
 const mockedReadFile = vi.mocked(readFile)
@@ -168,6 +170,10 @@ describe('cms-draft remote writer', () => {
       id: 'remote-doc-1',
       version: { id: 'version-1' },
     })
+    mockedReadDraftDocument.mockResolvedValue({
+      document: { _status: 'draft', id: 'remote-doc-1' },
+      etag: null,
+    })
     mockedUploadMediaDocument.mockResolvedValue({
       id: 'media-1',
       mimeType: 'image/png',
@@ -303,6 +309,11 @@ describe('cms-draft remote writer', () => {
         site: expect.objectContaining({ id: 'site-1' }),
       }),
     )
+    expect(mockedReadDraftDocument).toHaveBeenCalledWith({
+      collection: 'pages',
+      id: 'remote-doc-1',
+      site: expect.objectContaining({ id: 'site-1' }),
+    })
     expect(remoteDraft).toEqual(
       expect.objectContaining({
         adminURL: 'https://target.test/admin/collections/pages/remote-doc-1?version=version-1',
@@ -534,6 +545,44 @@ describe('cms-draft remote writer', () => {
       runID: 'run-1',
     })).rejects.toMatchObject({ message, retryable: false })
     expect(mockedWriteDraftDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not record success or retry creation when the new page cannot be read', async () => {
+    const req = makeReq(makeSite())
+    mockedReadDraftDocument.mockRejectedValueOnce(new APIError('Could not read the remote draft (HTTP 404).', 404))
+
+    await expect(writeCMSDraftFromTaskOutput({
+      output: output(),
+      outputBinding,
+      req: req as never,
+      runID: 'run-1',
+    })).rejects.toMatchObject({
+      message: expect.stringContaining('page ID remote-doc-1, but NodesUI could not verify the draft'),
+      retryable: false,
+    })
+    expect(mockedWriteDraftDocument).toHaveBeenCalledTimes(1)
+    expect(req.payload.update).not.toHaveBeenCalled()
+    expect(req.payload.create).toHaveBeenCalledWith(expect.objectContaining({
+      collection: 'remote-draft-audits',
+      data: expect.objectContaining({ remoteDocumentID: 'remote-doc-1', status: 'failed' }),
+    }))
+  })
+
+  it('rejects a create response without a page ID without posting again', async () => {
+    const req = makeReq(makeSite())
+    mockedWriteDraftDocument.mockResolvedValueOnce({ message: 'OK' })
+
+    await expect(writeCMSDraftFromTaskOutput({
+      output: output(),
+      outputBinding,
+      req: req as never,
+      runID: 'run-1',
+    })).rejects.toMatchObject({
+      message: expect.stringContaining('returned no document ID'),
+      retryable: false,
+    })
+    expect(mockedReadDraftDocument).not.toHaveBeenCalled()
+    expect(req.payload.update).not.toHaveBeenCalled()
   })
 
   it('fetches allowed media URLs, uploads media, and writes the uploaded media id into the document', async () => {

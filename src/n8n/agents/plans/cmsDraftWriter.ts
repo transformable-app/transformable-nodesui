@@ -4,7 +4,7 @@ import path from 'path'
 import { APIError, type PayloadRequest } from 'payload'
 import { slugify } from 'payload/shared'
 
-import { findRemoteDocumentID, uploadMediaDocument, writeDraftDocument } from '@/payloadSites/client'
+import { findRemoteDocumentID, readDraftDocument, uploadMediaDocument, writeDraftDocument } from '@/payloadSites/client'
 import type { AgentArtifact, Media, PayloadSite } from '@/payload-types'
 
 import { createRemoteDraftAudit } from './remoteDraftAudit'
@@ -1098,6 +1098,7 @@ export const writeCMSDraftFromTaskOutput = async ({
   const attemptedAt = new Date().toISOString()
   let remoteWriteCompleted = false
   let remoteWriteRequestStarted = false
+  let remoteDocumentID: string | undefined
 
   try {
     assertSiteCanWrite(site, draft.target.collection)
@@ -1136,7 +1137,21 @@ export const writeCMSDraftFromTaskOutput = async ({
     })
     remoteWriteCompleted = true
 
-    const remoteDocumentID = getRemoteID(response)
+    remoteDocumentID = getRemoteID(response)
+    if (!remoteDocumentID) {
+      throw new APIError('The target accepted the write and returned no document ID. Check the target admin before trying again.', 502)
+    }
+    if (draft.target.collection === 'pages' && draft.target.operation === 'create') {
+      try {
+        await readDraftDocument({ collection: 'pages', id: remoteDocumentID, site })
+      } catch (error) {
+        const reason = error instanceof APIError ? ` ${error.message}` : ''
+        throw new APIError(
+          `The target returned page ID ${remoteDocumentID}, but NodesUI could not verify the draft.${reason} Check the target admin before trying again.`,
+          502,
+        )
+      }
+    }
     const remoteVersionID =
       getString(response.versionID) ??
       (isPlainObject(response.version) ? getString(response.version.id) : undefined)
@@ -1223,6 +1238,7 @@ export const writeCMSDraftFromTaskOutput = async ({
           operation: draft.target.operation,
           outputBinding: binding,
           payloadSite: payloadSiteID,
+          remoteDocumentID,
           requestDocument: document,
           run: runID,
           status: 'failed',

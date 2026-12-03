@@ -22,6 +22,7 @@ type AgentOption = {
 
 type PayloadSiteOption = {
   allowedCollections: string[]
+  baseURL: string
   id: string
   name: string
   schemaProfileHash?: string | null
@@ -30,13 +31,16 @@ type PayloadSiteOption = {
 
 type PlanTask = {
   draftChat?: {
+    adminURL?: string
     agentID: string | null
+    documentID: string
     reviewURL?: string
     siteID: string | null
     state: 'editable' | 'published'
   }
   errorMessage?: string | null
   id: string
+  latestRun?: string | null
   outputPreview?: string | null
   pendingApproval?: {
     expiresAt?: string | null
@@ -109,6 +113,21 @@ const getAgentTarget = (agent: AgentOption | undefined, sites: PayloadSiteOption
 const formatAllowlist = (value: unknown) => Array.isArray(value) ? value.join('\n') : ''
 const formatResolvers = (value: unknown) =>
   Array.isArray(value) ? JSON.stringify({ relationshipResolvers: value }, null, 2) : ''
+
+const getDraftAdminURL = (draft: PlanTask['draftChat'], site: PayloadSiteOption | undefined) => {
+  if (!draft) return undefined
+  const id = encodeURIComponent(draft.documentID)
+  if (draft.adminURL && URL.canParse(draft.adminURL)) {
+    const url = new URL(draft.adminURL)
+    if (url.pathname.split('/').includes(id)) return url.href
+    const adminPath = url.pathname.replace(/\/$/, '') || '/admin'
+    const pagesPath = adminPath.endsWith('/collections/pages') ? adminPath : `${adminPath}/collections/pages`
+    return new URL(`${pagesPath}/${id}`, url.origin).href
+  }
+  return site && URL.canParse(site.baseURL)
+    ? new URL(`/admin/collections/pages/${id}`, site.baseURL).href
+    : undefined
+}
 
 export function AgentPlanClient({ agents, description, payloadSites, title }: Props) {
   const [agentID, setAgentID] = useState(agents[0]?.slug ?? agents[0]?.id ?? '')
@@ -278,7 +297,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
       const body = {
         agent: agentID,
         approvalPolicy: {
-          requireBeforeWrite: false,
+          requireBeforeWrite: true,
           requireOnRisk: true,
         },
         mode: 'dependency',
@@ -334,7 +353,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
 
   const outputPreview = [...tasks].reverse().find((task) => task.outputPreview)?.outputPreview
   const draftTask = tasks.find((task) => task.draftChat)
-  const draftSiteName = payloadSites.find(({ id }) => id === draftTask?.draftChat?.siteID)?.name
+  const draftSite = payloadSites.find(({ id }) => id === draftTask?.draftChat?.siteID)
+  const draftAdminURL = getDraftAdminURL(draftTask?.draftChat, draftSite)
   const draftAgentID = draftTask?.draftChat?.agentID
   const draftAgent = useMemo(() => {
     const agent = agents.find(({ id }) => id === draftAgentID)
@@ -544,8 +564,13 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
             <div className="flex items-center gap-2 text-sm font-medium text-emerald-700 dark:text-emerald-400" role="status">
               <Check className="h-4 w-4" />
               {draftTask.draftChat.state === 'published' ? 'Page published' :
-                draftSiteName ? `Draft saved to ${draftSiteName}` : 'Remote draft saved'}
+                draftSite ? `Draft saved to ${draftSite.name}` : 'Remote draft saved'}
             </div>
+            {draftAdminURL ? (
+              <a className="text-sm underline" href={draftAdminURL} rel="noreferrer" target="_blank">
+                Open page in admin
+              </a>
+            ) : null}
             {draftTask.draftChat.state === 'editable' && draftTask.draftChat.reviewURL ? (
               <a className="text-sm underline" href={draftTask.draftChat.reviewURL} rel="noreferrer" target="_blank">
                 Review draft
@@ -598,7 +623,8 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                       ) : (
                         <Check className="mr-2 h-3.5 w-3.5" />
                       )}
-                      {task.draftChat?.state === 'editable' ? 'Request publish approval' : 'Approve'}
+                      {task.draftChat?.state === 'editable' ? 'Request publish approval' :
+                        !task.latestRun ? 'Approve draft creation' : 'Approve'}
                     </Button>
                   ) : null}
                   {task.pendingApproval ? (

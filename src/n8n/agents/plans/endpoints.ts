@@ -334,15 +334,18 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
           return Response.json({ approval, ok: true, task })
         }
 
-        const updatedTask = await req.payload.update({
+        const updatedTask = await req.payload.db.updateOne({
           collection: 'agent-plan-tasks',
-          data: {
-            status: 'pending',
-          },
-          id: task.id,
-          overrideAccess: true,
+          data: { status: 'pending', updatedAt: new Date().toISOString() },
           req,
+          where: {
+            and: [
+              { id: { equals: task.id } },
+              { status: { equals: 'needs-approval' } },
+            ],
+          },
         })
+        if (!updatedTask) throw new APIError('This task is no longer waiting for approval.', 409)
 
         const result = await runPlanLoop({ planID, req })
         return Response.json({ ok: true, result, task: updatedTask })
@@ -419,15 +422,16 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
             const receipt = latestRunID ? getDraftChatReceipt(latestRunID, receipts) : undefined
             const run = task.latestRun && typeof task.latestRun === 'object' ? task.latestRun : null
             const draftState = plan?.status !== 'cancelled' ? getDraftChatState(task, run, receipt) : null
-            const reviewURL = [receipt?.previewURL, receipt?.adminURL].find(
-              (url) => typeof url === 'string' && /^https?:\/\//i.test(url),
-            )
+            const adminURL = receipt?.adminURL
+            const previewURL = receipt?.previewURL
             return {
               ...task,
               latestRun: latestRunID,
-              draftChat: draftState && plan ? {
+              draftChat: draftState && plan && receipt?.remoteDocumentID ? {
+                adminURL: adminURL && /^https?:\/\//i.test(adminURL) ? adminURL : undefined,
                 agentID: getRelationshipID(plan.agent),
-                reviewURL,
+                documentID: receipt.remoteDocumentID,
+                reviewURL: previewURL && /^https?:\/\//i.test(previewURL) ? previewURL : undefined,
                 siteID: getRelationshipID(receipt?.payloadSite),
                 state: draftState,
               } : undefined,

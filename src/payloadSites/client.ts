@@ -115,7 +115,7 @@ export const writeDraftDocument = async ({
       ...(ifMatch ? { 'if-match': ifMatch } : {}),
     },
     method: operation === 'create' ? 'POST' : 'PATCH',
-    ...(ifMatch ? { redirect: 'error' } : {}),
+    redirect: 'error',
   })
 
   if (!response.ok) {

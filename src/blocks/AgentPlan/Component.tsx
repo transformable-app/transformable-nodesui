@@ -86,6 +86,7 @@ export async function AgentPlanBlock({ description, title }: Props) {
             (collection) => collection?.slug === slug && collection.draftSupport === true,
           )
         }) ?? [],
+        baseURL: site.baseURL,
         id: String(site.id),
         name: site.name,
         schemaProfileHash: site.schemaProfileHash,
