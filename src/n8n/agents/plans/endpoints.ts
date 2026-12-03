@@ -416,6 +416,7 @@ export const agentPlanCollectionEndpoints: Endpoint[] = [
 
         return Response.json({
           ...tasks,
+          planStatus: plan.status,
           docs: tasks.docs.map((task) => {
             const latestRunID = getRelationshipID(task.latestRun)
             const approval = latestRunID ? approvalsByRun.get(latestRunID) : undefined

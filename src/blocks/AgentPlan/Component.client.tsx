@@ -160,8 +160,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
   const latestPoll = useRef(0)
   const appliedPoll = useRef(0)
   const planFieldsDisabled = isSubmitting || Boolean(plan?.id)
-  const planFinished = Boolean(plan?.status && terminalStatuses.has(plan.status)) ||
-    (tasks.length > 0 && tasks.every(({ status }) => status && terminalStatuses.has(status)))
+  const planFinished = Boolean(plan?.status && terminalStatuses.has(plan.status))
 
   const loadTasks = useCallback(
     async (planID = plan?.id) => {
@@ -170,12 +169,24 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
       const canApply = () => activePlanID.current === planID && appliedPoll.current < poll
       setIsPolling(true)
       try {
-        const response = await fetch(`/api/agent-plans/${planID}/tasks`)
-        const data = (await response.json()) as { docs?: PlanTask[]; error?: string }
+        const response = await fetch(`/api/agent-plans/${planID}/tasks`, { cache: 'no-store' })
+        const data = (await response.json()) as {
+          docs?: PlanTask[]
+          error?: string
+          planStatus?: PlanState['status']
+        }
         if (!response.ok) throw new Error(data.error || 'Could not load plan tasks.')
         if (canApply()) {
           appliedPoll.current = poll
           setTasks(Array.isArray(data.docs) ? data.docs : [])
+          const { planStatus } = data
+          if (planStatus) {
+            setPlan((current) =>
+              current?.id === planID && current.status !== planStatus
+                ? { ...current, status: planStatus }
+                : current,
+            )
+          }
         }
       } catch (loadError) {
         if (canApply()) setError(loadError instanceof Error ? loadError.message : 'Could not load plan tasks.')
@@ -195,16 +206,15 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
   }, [loadTasks, plan])
 
   const postPlanAction = async (action: 'cancel' | 'pause' | 'resume') => {
-    if (!plan?.id) return
+    if (!plan?.id || planFinished) return
     setError(null)
     const response = await fetch(`/api/agent-plans/${plan.id}/${action}`, { method: 'POST' })
-    const data = (await response.json()) as { error?: string; plan?: PlanState }
+    const data = (await response.json()) as { error?: string }
     if (activePlanID.current !== plan.id) return
     if (!response.ok) {
       setError(data.error || `Could not ${action} plan.`)
       return
     }
-    if (data.plan) setPlan(data.plan)
     void loadTasks(plan.id)
   }
 
@@ -376,7 +386,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
             {description ? <p className="mt-2 max-w-3xl text-sm text-muted-foreground">{description}</p> : null}
           </div>
           {plan ? (
-            <div className="rounded-lg border bg-muted px-3 py-2 text-sm">
+            <div aria-atomic="true" className="rounded-lg border bg-muted px-3 py-2 text-sm" role="status">
               <span className="text-muted-foreground">Status</span>{' '}
               <span className="font-medium">{plan.status || 'queued'}</span>
             </div>
@@ -545,15 +555,15 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
             <RefreshCcw className={cn('mr-2 h-4 w-4', isPolling && 'animate-spin')} />
             Refresh
           </Button>
-          <Button disabled={!plan?.id} onClick={() => postPlanAction('pause')} type="button" variant="outline">
+          <Button disabled={!plan?.id || planFinished} onClick={() => postPlanAction('pause')} type="button" variant="outline">
             <Pause className="mr-2 h-4 w-4" />
             Pause
           </Button>
-          <Button disabled={!plan?.id} onClick={() => postPlanAction('resume')} type="button" variant="outline">
+          <Button disabled={!plan?.id || planFinished} onClick={() => postPlanAction('resume')} type="button" variant="outline">
             <Play className="mr-2 h-4 w-4" />
             Resume
           </Button>
-          <Button disabled={!plan?.id} onClick={() => postPlanAction('cancel')} type="button" variant="destructive">
+          <Button disabled={!plan?.id || planFinished} onClick={() => postPlanAction('cancel')} type="button" variant="destructive">
             <Square className="mr-2 h-4 w-4" />
             Cancel
           </Button>

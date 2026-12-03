@@ -169,6 +169,7 @@ describe('agent plan endpoints', () => {
     const body = await response.json()
 
     expect(response.status).toBe(200)
+    expect(body.planStatus).toBe('waiting')
     expect(body.docs[0].pendingApproval).toEqual({
       expiresAt: '2026-07-07T00:00:00.000Z',
       id: 'approval-1',
