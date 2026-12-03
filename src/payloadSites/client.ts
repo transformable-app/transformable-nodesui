@@ -192,6 +192,9 @@ export const readDraftDocument = async ({
     },
     redirect: 'error',
   })
+  if (response.status === 409) {
+    throw new APIError('The remote draft changed while it was loading. Try again with the latest version.', 409)
+  }
   if (!response.ok) {
     throw new APIError(`Could not read the remote draft (HTTP ${response.status}).`, response.status)
   }

@@ -42,6 +42,8 @@ describe('NodesUI schema profile', () => {
           versions: { drafts: true },
           fields: [
             slugField(),
+            { name: 'profilePageRevision', type: 'text', hidden: true },
+            { name: 'profilePageVersionIDs', type: 'text', hidden: true, hasMany: true },
             {
               type: 'tabs',
               tabs: [
@@ -105,6 +107,8 @@ describe('NodesUI schema profile', () => {
       expect.arrayContaining(['slug', 'layout', 'meta', 'meta.title', 'subtitle']),
     )
     expect(pages.fieldPaths).not.toContain('meta.overview')
+    expect(pages.fieldPaths).not.toContain('profilePageRevision')
+    expect(pages.fieldPaths).not.toContain('profilePageVersionIDs')
     expect(pages.fields).toContainEqual(
       expect.objectContaining({
         name: 'layout',

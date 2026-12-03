@@ -95,7 +95,7 @@ const getFieldProfile = (field: Field, blocks: BlockProfiles): SchemaFieldProfil
   const name = getFieldName(field)
   if (!name || ['id', 'blockName', 'createdAt', 'updatedAt', '_status'].includes(name)) return null
   const record = fieldRecord(field)
-  if (record.virtual) return null
+  if (record.hidden || record.virtual) return null
 
   const profile: SchemaFieldProfile = {
     hasMany: fieldSupportsMany(field) && record.hasMany === true ? true : undefined,

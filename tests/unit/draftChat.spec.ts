@@ -34,7 +34,12 @@ const setup = ({ auditedID = 'page-1', accessible = true } = {}) => {
       schemaProfile: {
         collections: [{
           draftSupport: true,
-          fields: [{ name: 'title', type: 'text' }, { name: 'roles', type: 'relationship' }],
+          fields: [
+            { name: 'title', type: 'text' },
+            { name: 'roles', type: 'relationship' },
+            { name: 'profilePageRevision', type: 'text' },
+            { name: 'profilePageVersionIDs', type: 'text', hasMany: true },
+          ],
           slug: 'pages',
         }],
       },
@@ -75,7 +80,11 @@ describe('chat on a generated Profile page', () => {
       status: 'succeeded',
     }, 'chat-run')
 
-    expect(turn.data).toMatchObject({ document: { title: 'Original title' }, mode: 'cms-draft-edit' })
+    expect(turn.data).toMatchObject({
+      document: { title: 'Original title' },
+      mode: 'cms-draft-edit',
+      remoteCMSSchema: { fields: [{ name: 'title', type: 'text' }] },
+    })
     expect(reply).toBe('Draft updated. Revised the title.')
     expect(fetch).toHaveBeenNthCalledWith(1, `${baseURL}/api/pages/page-1?draft=true&depth=0`, expect.anything())
     expect(fetch).toHaveBeenNthCalledWith(2, `${baseURL}/api/pages/page-1?draft=true&depth=0`, expect.objectContaining({
@@ -114,7 +123,20 @@ describe('chat on a generated Profile page', () => {
   it('requires a Profile revision tag for edits', async () => {
     const { prepare, read } = setup()
     read('"ordinary-http-etag"')
-    await expect(prepare()).rejects.toMatchObject({ status: 503 })
+    await expect(prepare()).rejects.toMatchObject({
+      status: 503,
+      message: expect.stringContaining('supports conditional page saves'),
+    })
+  })
+
+  it('reports a concurrent change while reading a Profile draft', async () => {
+    const { fetch, prepare } = setup()
+    fetch.mockResolvedValueOnce(new Response(null, { status: 409 }))
+    await expect(prepare()).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('Try again with the latest version'),
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it.each([{ accessible: false }, { auditedID: 'different-page' }])(

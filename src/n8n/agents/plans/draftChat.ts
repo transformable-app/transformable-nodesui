@@ -116,6 +116,7 @@ export const loadDraftChat = async ({
 const lockedFields = new Set([
   '__proto__', 'constructor', 'prototype', 'id', '_status', 'createdAt', 'updatedAt',
   'publishedAt', 'roles', 'tenant', 'generateSlug',
+  'profilePageRevision', 'profilePageVersionIDs',
 ])
 
 const hasUnsafeKeys = (value: unknown): boolean =>
@@ -154,7 +155,10 @@ export const prepareDraftChatTurn = async ({
   const remote = { collection: 'pages', id: target.documentID, site }
   const base = await readDraftDocument(remote)
   if (!base.etag) {
-    throw new APIError('Profiles must support revision-safe saves before this draft can be edited from chat.', 503)
+    throw new APIError(
+      'Profiles did not return a draft revision tag. Editing from chat requires a Profiles deployment that supports conditional page saves. You can still edit this draft in Profiles admin.',
+      503,
+    )
   }
   const document = Object.fromEntries(
     Object.entries(base.document).filter(([name]) => editableNames.has(name)),
