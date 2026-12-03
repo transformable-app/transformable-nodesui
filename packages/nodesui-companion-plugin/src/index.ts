@@ -1,10 +1,11 @@
-import type { Config, Endpoint, Field, Plugin } from 'payload'
+import type { Block, Config, Endpoint, Field, Plugin, SanitizedConfig } from 'payload'
 
 import type { NodesUICompanionPluginOptions } from './types.js'
 
 export type { NodesUICompanionPluginOptions } from './types.js'
 
 type SchemaFieldProfile = {
+  blockSlugs?: string[]
   fields?: SchemaFieldProfile[]
   hasMany?: boolean
   label?: unknown
@@ -17,24 +18,27 @@ type SchemaFieldProfile = {
   type: string
 }
 
+type SchemaBlockProfile = {
+  fields: SchemaFieldProfile[]
+  slug: string
+}
+
 const DEFAULT_ENDPOINT_PATH = '/nodesui/schema-profile'
-const DEFAULT_PLUGIN_VERSION = '0.1.0'
+const DEFAULT_PLUGIN_VERSION = '0.2.0'
+
+type BlockProfiles = {
+  registered: Map<string, Block>
+  profiles: Map<string, SchemaBlockProfile>
+}
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === 'object' && !Array.isArray(value))
 
-const fieldRecord = (field: Field): Record<string, unknown> => field as unknown as Record<string, unknown>
+const fieldRecord = (field: Field): Record<string, unknown> =>
+  field as unknown as Record<string, unknown>
 
 const fieldHasSubFields = (field: Field): field is Field & { fields: Field[] } =>
   Array.isArray(fieldRecord(field).fields)
-
-const fieldIsArrayType = (field: Field): field is Field & { maxRows?: number; minRows?: number } =>
-  field.type === 'array'
-
-const fieldIsBlockType = (
-  field: Field,
-): field is Field & { blocks: Array<{ fields: Field[]; slug: string }> } =>
-  field.type === 'blocks' && Array.isArray(fieldRecord(field).blocks)
 
 const fieldSupportsMany = (field: Field) => 'hasMany' in fieldRecord(field)
 
@@ -68,10 +72,30 @@ const getFieldName = (field: Field): string | null => {
   return null
 }
 
-const getFieldProfile = (field: Field): SchemaFieldProfile | null => {
+const getFieldProfiles = (fields: Field[], blocks: BlockProfiles): SchemaFieldProfile[] =>
+  fields.flatMap((field): SchemaFieldProfile[] => {
+    if (field.type === 'tabs') {
+      return field.tabs.flatMap((tab): SchemaFieldProfile[] => {
+        const fields = getFieldProfiles(tab.fields, blocks)
+        if (!('name' in tab) || !tab.name) return fields
+        return [{ fields, label: tab.label, name: tab.name, type: 'group' }]
+      })
+    }
+
+    if (field.type === 'row' || field.type === 'collapsible') {
+      return getFieldProfiles(field.fields, blocks)
+    }
+
+    if (field.type === 'ui' || field.type === 'join') return []
+    const profile = getFieldProfile(field, blocks)
+    return profile ? [profile] : []
+  })
+
+const getFieldProfile = (field: Field, blocks: BlockProfiles): SchemaFieldProfile | null => {
   const name = getFieldName(field)
-  if (!name) return null
+  if (!name || ['id', 'blockName', 'createdAt', 'updatedAt', '_status'].includes(name)) return null
   const record = fieldRecord(field)
+  if (record.virtual) return null
 
   const profile: SchemaFieldProfile = {
     hasMany: fieldSupportsMany(field) && record.hasMany === true ? true : undefined,
@@ -83,13 +107,27 @@ const getFieldProfile = (field: Field): SchemaFieldProfile | null => {
     type: field.type,
   }
 
-  if (fieldIsArrayType(field)) {
-    profile.maxRows = typeof record.maxRows === 'number' ? record.maxRows : undefined
-    profile.minRows = typeof record.minRows === 'number' ? record.minRows : undefined
+  if (field.type === 'array' || field.type === 'blocks') {
+    profile.maxRows = field.maxRows
+    profile.minRows = field.minRows
   }
 
   if (fieldHasSubFields(field)) {
-    profile.fields = field.fields.map(getFieldProfile).filter((item): item is SchemaFieldProfile => Boolean(item))
+    profile.fields = getFieldProfiles(field.fields, blocks)
+  }
+
+  if (field.type === 'blocks') {
+    const allowedBlocks = field.blockReferences ?? field.blocks
+    profile.blockSlugs = allowedBlocks.map((block) => {
+      const slug = typeof block === 'string' ? block : block.slug
+      const definition = typeof block === 'string' ? blocks.registered.get(slug) : block
+      if (definition && !blocks.profiles.has(slug)) {
+        const blockProfile: SchemaBlockProfile = { fields: [], slug }
+        blocks.profiles.set(slug, blockProfile)
+        blockProfile.fields = getFieldProfiles(definition.fields, blocks)
+      }
+      return slug
+    })
   }
 
   return profile
@@ -102,43 +140,26 @@ const getFieldPaths = (fields: SchemaFieldProfile[], prefix = ''): string[] =>
     return [path, ...nested]
   })
 
-const getBlockProfiles = (fields: Field[]) => {
-  const blocks: Array<{ fields: SchemaFieldProfile[]; slug: string }> = []
-
-  for (const field of fields) {
-    if (fieldIsBlockType(field)) {
-      for (const block of field.blocks) {
-        blocks.push({
-          fields: block.fields
-            .map(getFieldProfile)
-            .filter((item): item is SchemaFieldProfile => Boolean(item)),
-          slug: block.slug,
-        })
-      }
-    }
-
-    if (fieldHasSubFields(field)) {
-      blocks.push(...getBlockProfiles(field.fields))
-    }
-  }
-
-  return blocks
-}
-
-const buildSchemaProfile = (config: Config, options: Required<NodesUICompanionPluginOptions>) => {
+const buildSchemaProfile = (
+  config: SanitizedConfig,
+  options: Required<NodesUICompanionPluginOptions>,
+) => {
   const writable = new Set(options.writableCollections)
+  const registered = new Map(config.blocks?.map((block) => [block.slug, block]))
   const sourceCollections = config.collections ?? []
   const collections = sourceCollections
     .filter((collection) => writable.size === 0 || writable.has(collection.slug))
     .map((collection) => {
-      const fields = collection.fields
-        .map(getFieldProfile)
-        .filter((field): field is SchemaFieldProfile => Boolean(field))
-      const blocks = getBlockProfiles(collection.fields)
+      const blocks: BlockProfiles = { registered, profiles: new Map() }
+      const fields = getFieldProfiles(collection.fields, blocks)
 
       return {
-        blocks,
-        draftSupport: Boolean(collection.versions && typeof collection.versions === 'object' && collection.versions.drafts),
+        blocks: Array.from(blocks.profiles.values()),
+        draftSupport: Boolean(
+          collection.versions &&
+          typeof collection.versions === 'object' &&
+          collection.versions.drafts,
+        ),
         fields,
         fieldPaths: getFieldPaths(fields),
         labels: collection.labels,
@@ -176,7 +197,11 @@ export const nodesUICompanionPlugin =
     const schemaProfileEndpoint: Endpoint = {
       path: options.endpointPath,
       method: 'get',
-      handler: async () => Response.json({ schemaProfile: buildSchemaProfile(incomingConfig, options) }),
+      handler: async (req) =>
+        Response.json(
+          { schemaProfile: buildSchemaProfile(req.payload.config, options) },
+          { headers: { 'Cache-Control': 'no-store' } },
+        ),
     }
 
     return {

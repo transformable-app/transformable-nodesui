@@ -1,6 +1,6 @@
 {
   "name": "@transformable/nodesui-payload-companion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Payload companion plugin for NodesUI remote CMS draft generation.",
   "license": "MIT",
   "repository": {
@@ -32,7 +32,7 @@
     "payload": "^3.90.1"
   },
   "devDependencies": {
-    "payload": "3.90.1",
-    "typescript": "5.7.3"
+    "payload": "3.94.2",
+    "typescript": "6.0.3"
   }
 }
