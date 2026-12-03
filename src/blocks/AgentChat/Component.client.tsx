@@ -474,11 +474,7 @@ export function AgentChatClient({
               {sessions.map((session) => (
                 <div className="flex shrink-0 items-center gap-1" key={session.id}>
                   <Button
-                    className={
-                      session.id === sessionID
-                        ? 'bg-secondary text-background hover:bg-secondary/90 hover:text-background'
-                        : 'text-foreground hover:text-foreground'
-                    }
+                    className={session.id === sessionID ? undefined : 'text-foreground hover:text-foreground'}
                     onClick={() => {
                       if (session.id === sessionID) return
                       setIsDraftSession(false)

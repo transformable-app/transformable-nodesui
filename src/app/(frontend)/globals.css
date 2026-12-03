@@ -13,7 +13,7 @@
     --primary: 21 100% 50%;
     --primary-foreground: 253 91% 98%;
     --secondary: 27 91% 62%;
-    --secondary-foreground: 253 7% 69%;
+    --secondary-foreground: 20 51% 4%;
     --muted: 20 25% 86%;
     --muted-foreground: 20 7% 25%;
     --accent: 20 12% 92%;
@@ -36,7 +36,6 @@
     --primary: 21 100% 50%;
     --primary-foreground: 253 91% 98%;
     --secondary: 27 91% 62%;
-    --secondary-foreground: 253 7% 69%;
     --muted: 253 7% 13%;
     --muted-foreground: 253 13% 63%;
     --accent: 253 13% 14%;
