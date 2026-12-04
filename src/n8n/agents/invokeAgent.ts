@@ -13,6 +13,7 @@ import { CMS_DRAFT_MIN_TIMEOUT_MS } from './plans/schema'
 import { redactValue, toOutputText, toPreview } from './redact'
 import { AgentHarnessError, type AgentRequest, type AgentStreamEvent } from './types'
 import { observeFailure } from '@/notifications/service'
+import { getAgentTargetSiteMCP, targetSiteMCPGuidance } from '@/payloadSites/mcp'
 
 const MAX_CONTEXT_KEYS = 20
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000
@@ -761,6 +762,7 @@ export const sendAgentMessage = async ({
     const draftTurn = draftPlanTask
       ? await prepareDraftChatTurn({ agentID: String(resolved.agent.id), req, taskID: draftPlanTask, text })
       : undefined
+    const mcp = draftTurn ? undefined : await getAgentTargetSiteMCP(resolved.agent, req)
     const response = await invokeN8nAgent({
       agent: draftTurn
         ? {
@@ -777,9 +779,10 @@ export const sendAgentMessage = async ({
             : [],
         },
         context: draftTurn ? { mode: 'cms-draft-edit' } : sanitizeContext(body.context),
+        runtime: draftTurn?.runtime ?? mcp?.runtime,
         input: {
-          data: draftTurn?.data ?? structuredInput,
-          text: draftTurn?.instructions ?? text,
+          data: draftTurn?.data ?? (mcp ? { ...structuredInput, targetSiteMCP: mcp.context } : structuredInput),
+          text: draftTurn?.instructions ?? (mcp ? `${text}\n\n${targetSiteMCPGuidance}\nTarget-site MCP: ${JSON.stringify(mcp.context)}` : text),
         },
         requestID,
         sessionID: session.externalSessionID,
@@ -1080,6 +1083,7 @@ export const streamAgentMessage = async ({
       })
 
       try {
+        const mcp = await getAgentTargetSiteMCP(resolved.agent, req)
         const upstream = await invokeN8nAgentStream({
           agent: resolved.agent,
           secret: await getAgentInvocationSecret(req, String(resolved.agent.id)),
@@ -1091,9 +1095,10 @@ export const streamAgentMessage = async ({
                 : [],
             },
             context: sanitizeContext(body.context),
+            runtime: mcp?.runtime,
             input: {
-              data: structuredInput,
-              text,
+              data: mcp ? { ...structuredInput, targetSiteMCP: mcp.context } : structuredInput,
+              text: mcp ? `${text}\n\n${targetSiteMCPGuidance}\nTarget-site MCP: ${JSON.stringify(mcp.context)}` : text,
             },
             requestID,
             sessionID: session.externalSessionID,

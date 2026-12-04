@@ -8,6 +8,7 @@ type PayloadSiteEndpointRequest = Parameters<Endpoint['handler']>[0]
 const excludeCredentials = {
   apiKey: false,
   apiKeySecretReference: false,
+  mcpAPIKey: false,
   n8nReadAPIKey: false,
   n8nReadAPIKeySecretReference: false,
 } as const

@@ -1425,6 +1425,14 @@ export interface PayloadSite {
    */
   apiKey?: string | null;
   /**
+   * Optional MCP key from this target site. Agents use it to read site content through configured MCP tools.
+   */
+  mcpAPIKey?: string | null;
+  /**
+   * MCP endpoint path on this target site. Defaults to /api/mcp.
+   */
+  mcpEndpoint?: string | null;
+  /**
    * Optional read-only API key from the target Payload site.
    */
   n8nReadAPIKey?: string | null;
@@ -2795,6 +2803,8 @@ export interface PayloadSitesSelect<T extends boolean = true> {
   adminURL?: T;
   apiKeyAuthCollection?: T;
   apiKey?: T;
+  mcpAPIKey?: T;
+  mcpEndpoint?: T;
   n8nReadAPIKey?: T;
   apiKeySecretReference?: T;
   n8nReadAPIKeySecretReference?: T;

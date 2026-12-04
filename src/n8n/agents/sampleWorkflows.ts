@@ -26,6 +26,14 @@ export const AGENT_CHAT_SAMPLE_WORKFLOWS: SampleN8nWorkflow[] = [
   DEFAULT_AGENT_CHAT_SAMPLE_WORKFLOW,
   {
     category: 'agent-chat',
+    description: 'AI Agent with a target-site MCP read tool. Uses the selected Payload site MCP key supplied at runtime.',
+    endpointPath: '/webhook/test-agent-mcp',
+    filename: 'test-agent-mcp-webhook.json',
+    label: 'Target Site MCP Agent (Webhook)',
+    optionalCredentials: ['Target Site MCP Runtime (Header Auth expression)'],
+  },
+  {
+    category: 'agent-chat',
     description: 'Echoes harness input.text in the assistant response.',
     endpointPath: '/webhook/test-agent-echo',
     filename: 'test-agent-echo-webhook.json',

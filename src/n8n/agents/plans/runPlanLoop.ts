@@ -6,9 +6,10 @@ import type { AgentPlan, AgentPlanTask } from '@/payload-types'
 import { invokeN8nAgent } from '@/n8n/agents/adapters'
 import { redactValue, toOutputText, toPreview } from '@/n8n/agents/redact'
 import { userCanInvokeAgent } from '@/n8n/agents/resolveAgent'
-import { AgentHarnessError, type AgentRequest } from '@/n8n/agents/types'
+import { AgentHarnessError, type AgentInvocation, type AgentRequest } from '@/n8n/agents/types'
 import { assertSameServerURL } from '@/n8n/agents/buildEndpoint'
 import { getTargetMediaReferences, targetMediaGuidance } from '@/payloadSites/mediaReferences'
+import { getTargetSiteMCP, targetSiteMCPGuidance } from '@/payloadSites/mcp'
 
 import { failPlanTask, finalizePlanTask, refreshPlanStatus } from './finalizeTask'
 import { selectRunnableTasks } from './selectRunnableTasks'
@@ -148,7 +149,7 @@ const getRemoteCMSSchema = async ({
     siteAllowedFields,
   }
   const targetMedia = await getTargetMediaReferences({ ...schema, site, text })
-  return { schema, targetMedia }
+  return { schema, targetMedia, mcp: getTargetSiteMCP(site, req.user) }
 }
 
 const buildCMSDraftPrompt = ({
@@ -157,12 +158,14 @@ const buildCMSDraftPrompt = ({
   objective,
   schema,
   targetMedia,
+  mcp,
 }: {
   binding: AgentPlanOutputBinding
   instructions: string
   objective: string
   schema: Record<string, unknown>
   targetMedia: Awaited<ReturnType<typeof getTargetMediaReferences>>
+  mcp: ReturnType<typeof getTargetSiteMCP>
 }) => {
   const target = {
     payloadSite: binding.payloadSite,
@@ -173,6 +176,8 @@ const buildCMSDraftPrompt = ({
   return `Objective: ${objective}
 
 ${instructions}
+
+${mcp ? `${targetSiteMCPGuidance}\nTarget-site MCP: ${JSON.stringify(mcp.context)}` : ''}
 
 Return a JSON object with this shape:
 ${JSON.stringify({ target, document: {} }, null, 2)}
@@ -214,6 +219,7 @@ const invokeCMSDraftRetry = async ({
   sessionID,
   task,
   attempt,
+  runtime,
 }: {
   agent: Record<string, unknown>
   baseInvocationData: Record<string, unknown>
@@ -228,6 +234,7 @@ const invokeCMSDraftRetry = async ({
   sessionID: string
   task: AgentPlanTask
   attempt: number
+  runtime?: AgentInvocation['runtime']
 }) => {
   const requestID = randomUUID()
   const startedAt = new Date()
@@ -295,6 +302,7 @@ const invokeCMSDraftRetry = async ({
             : [],
         },
         context,
+        runtime,
         input: { data: invocationData, text: retryInstructions },
         requestID,
         sessionID,
@@ -526,6 +534,7 @@ const dispatchPlanTask = async ({
       outputBinding: binding ?? task.outputBinding,
       planID: plan.id,
       remoteCMSSchema: cmsContext?.schema,
+      targetSiteMCP: cmsContext?.mcp?.context,
       targetMedia: cmsContext?.targetMedia,
       taskID: task.taskID,
       title: task.title,
@@ -563,6 +572,7 @@ const dispatchPlanTask = async ({
             : [],
         },
         context: agentContext,
+        runtime: cmsContext?.mcp?.runtime,
         input: {
           data: invocationData,
           text: invocationInstructions,
@@ -613,6 +623,7 @@ const dispatchPlanTask = async ({
           agent: invocationAgent,
           attempt,
           baseInvocationData: invocationData,
+          runtime: cmsContext?.mcp?.runtime,
           context: agentContext,
           error,
           initialRunID: String(updatedRun.id),

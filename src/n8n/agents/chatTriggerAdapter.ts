@@ -9,6 +9,7 @@ export const buildChatTriggerBody = (invocation: AgentInvocation) => ({
     context: invocation.context,
     ...(invocation.input.data ? { input: invocation.input.data } : {}),
     requestID: invocation.requestID,
+    ...(invocation.runtime ? { runtime: invocation.runtime } : {}),
   },
   sessionId: invocation.sessionID,
 })

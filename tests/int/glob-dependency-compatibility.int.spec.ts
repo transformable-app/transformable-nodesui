@@ -57,12 +57,13 @@ describe('glob dependency compatibility', () => {
   })
 
   it('should bound amplified parent glob patterns during aggressive optimization', () => {
-    const matcher = new minimatch.Minimatch('**/../a/b/'.repeat(8) + '*.ts', {
-      optimizationLevel: 2,
-      braceExpandMax: 64,
-    })
-
-    expect(matcher.globParts.length).toBeLessThanOrEqual(64)
+    expect(
+      () =>
+        new minimatch.Minimatch('**/../a/b/'.repeat(8) + '*.ts', {
+          optimizationLevel: 2,
+          braceExpandMax: 64,
+        }),
+    ).toThrow(RangeError)
   })
 
   it('should preserve synchronous globbing', () => {

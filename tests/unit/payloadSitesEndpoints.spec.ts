@@ -113,7 +113,7 @@ describe('payload-sites endpoints', () => {
           schemaProfileStatus: 'stale',
           writeBackEnabled: false,
         }),
-        select: expect.objectContaining({ apiKey: false, n8nReadAPIKey: false }),
+        select: expect.objectContaining({ apiKey: false, n8nReadAPIKey: false, mcpAPIKey: false }),
       }),
     )
   })

@@ -143,6 +143,32 @@ export const PayloadSites: CollectionConfig = {
       },
     },
     {
+      name: 'mcpAPIKey',
+      type: 'text',
+      label: 'MCP API Key',
+      access: {
+        create: adminFieldAccess,
+        read: adminFieldAccess,
+        update: adminFieldAccess,
+      },
+      hooks: apiKeyHooks,
+      admin: {
+        components: {
+          Field: '@/components/Admin/SecretTextField#SecretTextField',
+        },
+        description: 'Optional MCP key from this target site. Agents use it to read site content through configured MCP tools.',
+      },
+    },
+    {
+      name: 'mcpEndpoint',
+      type: 'text',
+      label: 'MCP Endpoint',
+      defaultValue: '/api/mcp',
+      admin: {
+        description: 'MCP endpoint path on this target site. Defaults to /api/mcp.',
+      },
+    },
+    {
       name: 'n8nReadAPIKey',
       type: 'text',
       label: 'n8n Read-Only Payload API Key',

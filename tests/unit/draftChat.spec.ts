@@ -13,7 +13,7 @@ const task = {
   status: 'needs-approval',
 }
 
-const setup = ({ auditedID = 'page-1', accessible = true, withMedia = false } = {}) => {
+const setup = ({ auditedID = 'page-1', accessible = true, withMedia = false, withMCP = false } = {}) => {
   const documents = {
     'agent-plan-tasks': accessible ? task : null,
     'agent-plans': { agent: 'agent-1', id: 'plan-1', status: 'waiting' },
@@ -27,6 +27,7 @@ const setup = ({ auditedID = 'page-1', accessible = true, withMedia = false } = 
     'payload-sites': {
       allowedCollections: ['pages'],
       apiKey: 'test-key',
+      mcpAPIKey: withMCP ? 'draft-mcp-key' : undefined,
       baseURL,
       companionPluginStatus: 'connected',
       enabled: true,
@@ -71,6 +72,19 @@ const setup = ({ auditedID = 'page-1', accessible = true, withMedia = false } = 
 
 describe('chat on a generated Profile page', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('makes the audited draft site MCP connection available without putting credentials in the edit prompt', async () => {
+    const { prepare, read } = setup({ withMCP: true })
+    read()
+    const turn = await prepare()
+    expect(turn.runtime?.targetSiteMCP).toMatchObject({
+      authorization: 'Bearer draft-mcp-key', endpoint: `${baseURL}/api/mcp`, payloadSite: 'site-1',
+    })
+    expect(turn.data.targetSiteMCP?.payloadSite).toBe('site-1')
+    expect(turn.instructions).toContain('Use MCP for reads only')
+    expect(turn.instructions).not.toContain('draft-mcp-key')
+    expect(JSON.stringify(turn.data)).not.toContain('draft-mcp-key')
+  })
 
   it('includes target-site media in the draft edit prompt and reports a partial lookup', async () => {
     const { fetch, prepare, read } = setup({ withMedia: true })

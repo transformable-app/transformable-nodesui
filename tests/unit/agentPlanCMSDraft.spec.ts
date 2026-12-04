@@ -138,6 +138,28 @@ describe('CMS draft plan dispatch', () => {
     expect(invocation?.input.text).not.toContain('test-key')
   })
 
+  it('provides the selected site MCP connection for generation and retries without exposing the key in prompts or previews', async () => {
+    const { req, site, update } = setup(true)
+    Object.assign(site, { id: 'site-1', name: 'Profiles', baseURL: 'https://profiles.test', mcpAPIKey: 'private-mcp-key' })
+    vi.mocked(invokeN8nAgent).mockResolvedValue({ content: 'Draft generated', status: 'succeeded' })
+
+    await runPlanLoop({ planID: 'plan-1', req: req as never })
+    const [{ retryCMSDraft }] = vi.mocked(finalizePlanTask).mock.calls[0]!
+    await retryCMSDraft?.({ attempt: 2, error: 'Invalid title', previousOutput: {} })
+
+    expect(invokeN8nAgent).toHaveBeenCalledTimes(2)
+    for (const [{ invocation }] of vi.mocked(invokeN8nAgent).mock.calls) {
+      expect(invocation.runtime?.targetSiteMCP).toMatchObject({
+        endpoint: 'https://profiles.test/api/mcp', authorization: 'Bearer private-mcp-key', payloadSite: 'site-1',
+      })
+      expect(invocation.input.text).toContain('Use MCP for reads only')
+      expect(invocation.input.data?.targetSiteMCP).toMatchObject({ available: true, payloadSite: 'site-1' })
+      expect(JSON.stringify(invocation.input)).not.toContain('private-mcp-key')
+    }
+    expect(JSON.stringify(update.mock.calls)).not.toContain('private-mcp-key')
+    expect(JSON.stringify(req.payload.create.mock.calls)).not.toContain('private-mcp-key')
+  })
+
   it('gives CMS draft corrections the same timeout as the first attempt', async () => {
     const { req } = setup(true)
     vi.mocked(invokeN8nAgent).mockResolvedValue({ content: 'Draft generated', status: 'succeeded' })

@@ -9,6 +9,8 @@ export type PayloadSiteConfig = {
   apiKeyAuthCollection?: string | null
   apiKeySecretReference?: string | null
   baseURL?: string | null
+  mcpAPIKey?: string | null
+  mcpEndpoint?: string | null
   readableCollections?: string[] | null
   schemaProfileEndpoint?: string | null
 }

@@ -7,6 +7,7 @@ Importable n8n workflow JSON files for testing the Payload agent harness. They m
 | File | Production path | Purpose |
 | --- | --- | --- |
 | [test-agent-webhook.json](./test-agent-webhook.json) | `/webhook/test-agent` | Canonical Agent Chat smoke test. Webhook → AI Agent (OpenAI Chat Model, memory, Calculator tool, direct Payload API read tool) → harness JSON response. |
+| [test-agent-mcp-webhook.json](./test-agent-mcp-webhook.json) | `/webhook/test-agent-mcp` | AI Agent with MCP read tools and the selected Payload site connection. |
 | [test-agent-echo-webhook.json](./test-agent-echo-webhook.json) | `/webhook/test-agent-echo` | Returns `Echo: <user text>` from the harness `input.text` field. |
 | [test-agent-async-waiting.json](./test-agent-async-waiting.json) | `/webhook/test-agent-async` | Returns `status: "waiting"` only. Use with a manual Payload callback curl. |
 | [test-agent-async-callback.json](./test-agent-async-callback.json) | `/webhook/test-agent-async-callback` | Returns `waiting`, then POSTs a completion callback to Payload in the same execution. |
@@ -69,6 +70,67 @@ Used by the included **Payload_Read** AI tool node, which reads configured targe
 Example: if the target site authenticates API keys through `users`, set the credential value to `users API-Key payload-site-read-key`.
 
 Use a dedicated read-only target-site user/API key for n8n. Do not reuse the write-back API key that NodesUI uses for draft creation, media upload, or publishing.
+
+### Target site MCP connection
+
+Each **Payload Site** supports an optional **MCP API Key** and **MCP Endpoint** (default `/api/mcp`).
+NodesUI encrypts the key at rest and restricts the field to administrators.
+The connection uses the saved target site, not a site supplied in a chat message.
+Site role restrictions also apply to MCP access.
+
+CMS draft tasks, correction attempts, and draft chat edits receive the selected site connection.
+Regular and streaming agent chats use the site in the saved agent **Output Binding**.
+Without an MCP key, these workflows keep their existing behavior.
+
+The model receives `input.data.targetSiteMCP` and instructions about the available connection.
+The key stays outside the prompt and saved run previews.
+The trusted n8n workflow receives these connection fields:
+
+| Transport | Connection location |
+| --- | --- |
+| Webhook | `body.runtime.targetSiteMCP` |
+| Chat Trigger | `metadata.runtime.targetSiteMCP` |
+
+The connection contains `endpoint`, `authorization`, `payloadSite`, `siteName`, `available`, and `transport`.
+The `authorization` value contains the complete `Bearer …` header.
+Only the runtime connection contains this secret.
+
+To use the supplied MCP sample:
+
+1. Import **Target Site MCP Agent (Webhook)** from the setup guide.
+2. Attach the Webhook and OpenAI credentials.
+3. Create a **Header Auth** credential named **Target Site MCP Runtime**.
+4. Set the header name to `Authorization`.
+5. Set the header value to this expression:
+
+   ```javascript
+   {{ $('Webhook').first().json.body.runtime.targetSiteMCP.authorization }}
+   ```
+
+6. Attach this credential to **Target Site MCP**.
+7. Configure the selected Payload Site with its MCP key.
+8. Set the agent **Output Binding** to that site.
+9. Set the agent endpoint to `/webhook/test-agent-mcp`.
+10. Select the read tools that the target server exposes.
+11. Publish the workflow.
+
+The sample selects `findPages`, `findPosts`, and `findMedia` for the current Payload MCP plugin.
+For another server version, select its corresponding read tools.
+The sample requires an MCP key and an n8n MCP Client Tool node with Streamable HTTP support.
+
+For an existing workflow, connect an MCP Client Tool to the AI Agent.
+Set its endpoint expression to the runtime connection's `endpoint` field.
+Use Streamable HTTP and a Header Auth credential with the runtime `authorization` expression.
+For Chat Trigger workflows, replace the Webhook expression with the corresponding `metadata.runtime` path.
+
+The n8n credential resolves its expression for each execution. See [n8n credential expressions](https://docs.n8n.io/build/understand-workflows/create-and-edit-credentials/).
+The sample disables execution-data retention because the webhook contains a credential.
+Existing workflows must also keep runtime credentials out of prompts, memory, responses, and retained execution data.
+
+Use a target MCP key with read-only capabilities for these tools.
+Agents use MCP to find content and existing relationship IDs.
+NodesUI still validates draft changes and handles draft saves and publication approvals.
+The connection does not install an MCP tool into an existing remote workflow automatically.
 
 ### Payload Callback Secret (async callback workflow only)
 

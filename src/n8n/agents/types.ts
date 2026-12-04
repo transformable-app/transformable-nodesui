@@ -1,6 +1,7 @@
 import type { PayloadRequest } from 'payload'
 
 import type { User } from '@/payload-types'
+import type { TargetSiteMCPRuntime } from '@/payloadSites/mcp'
 
 export type AgentTransport = 'chat-trigger' | 'webhook'
 
@@ -16,6 +17,8 @@ export type AgentInvocation = {
     roles: string[]
   }
   context?: Record<string, unknown>
+  /** Workflow-only connection settings. Never include these in the model prompt or saved previews. */
+  runtime?: { targetSiteMCP: TargetSiteMCPRuntime }
 }
 
 export type AgentInvokeResult = {
