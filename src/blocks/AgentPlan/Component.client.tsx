@@ -91,6 +91,15 @@ const safeJSON = (value: string) => {
   return JSON.parse(value) as Record<string, unknown>
 }
 
+const requestTaskApproval = async (planID: string, taskKey: string) => {
+  const response = await fetch(`/api/agent-plans/${planID}/tasks/${encodeURIComponent(taskKey)}/approve`, {
+    method: 'POST',
+  })
+  const data = (await response.json().catch(() => null)) as { approval?: { id: string } } | null
+  if (!response.ok) throw new Error(getResponseError(data, 'Could not approve task.'))
+  return data?.approval
+}
+
 const getAgentTarget = (agent: AgentOption | undefined, sites: PayloadSiteOption[]) => {
   const value = agent?.outputBinding
   const binding = value && typeof value === 'object' && !Array.isArray(value)
@@ -177,7 +186,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isPolling, setIsPolling] = useState(false)
   const [approvingTaskID, setApprovingTaskID] = useState<string | null>(null)
-  const [resolvingApprovalID, setResolvingApprovalID] = useState<string | null>(null)
+  const [resolvingTaskID, setResolvingTaskID] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const activePlanID = useRef<string | undefined>(undefined)
   const latestPoll = useRef(0)
@@ -248,11 +257,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
     setError(null)
 
     try {
-      const response = await fetch(`/api/agent-plans/${plan.id}/tasks/${encodeURIComponent(taskKey)}/approve`, {
-        method: 'POST',
-      })
-      const data = (await response.json()) as { error?: string }
-      if (!response.ok) throw new Error(data.error || 'Could not approve task.')
+      await requestTaskApproval(plan.id, taskKey)
       void loadTasks(plan.id)
     } catch (approvalError) {
       setError(approvalError instanceof Error ? approvalError.message : 'Could not approve task.')
@@ -262,25 +267,32 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
   }
 
   const resolveApproval = async (task: PlanTask, approved: boolean) => {
-    const approvalID = task.pendingApproval?.id
-    if (!approvalID || !plan?.id) return
-    setResolvingApprovalID(approvalID)
+    if (!plan?.id || resolvingTaskID) return
+    const pendingApproval = task.pendingApproval
+    if (!pendingApproval && task.draftChat?.state !== 'editable') return
+
+    setResolvingTaskID(task.id)
     setError(null)
 
     try {
-      const response = await fetch(`/api/agent-approvals/${approvalID}/resolve`, {
+      const approval = pendingApproval ?? await requestTaskApproval(plan.id, task.taskID || task.id)
+      if (!approval?.id) throw new Error('This draft is no longer available for publishing.')
+      const response = await fetch(`/api/agent-approvals/${encodeURIComponent(approval.id)}/resolve`, {
         body: JSON.stringify({ approved }),
         headers: { 'content-type': 'application/json' },
         method: 'POST',
       })
-      const data: unknown = await response.json().catch(() => null)
+      const data = (await response.json().catch(() => null)) as { approval?: { status: string } } | null
       if (!response.ok) throw new Error(getResponseError(data, `Could not resolve approval (HTTP ${response.status}).`))
+      if (data?.approval?.status !== (approved ? 'approved' : 'rejected')) {
+        throw new Error('This approval is no longer pending. Check the draft status and try again.')
+      }
       void loadTasks(plan.id)
     } catch (approvalError) {
       setError(approvalError instanceof Error ? approvalError.message : 'Could not resolve approval.')
       void loadTasks(plan.id)
     } finally {
-      setResolvingApprovalID(null)
+      setResolvingTaskID(null)
     }
   }
 
@@ -330,7 +342,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
       const body = {
         agent: agentID,
         approvalPolicy: {
-          requireBeforeWrite: true,
+          requireBeforeWrite: outputBinding.operation !== 'create',
           requireOnRisk: true,
         },
         mode: 'dependency',
@@ -570,7 +582,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
 
         <div className="flex flex-wrap gap-2">
           {plan?.id && planFinished ? (
-            <Button disabled={Boolean(approvingTaskID || resolvingApprovalID)} onClick={prepareNewPlan} type="button">
+            <Button disabled={Boolean(approvingTaskID || resolvingTaskID)} onClick={prepareNewPlan} type="button">
               New plan
             </Button>
           ) : (
@@ -654,7 +666,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                   <span className={cn('rounded-full border px-2 py-1 text-center text-xs font-medium', getTaskStatusClass(task.status))}>
                     {task.status || 'pending'}
                   </span>
-                  {(task.status === 'needs-approval' || task.draftChat?.state === 'editable') && !task.pendingApproval ? (
+                  {task.status === 'needs-approval' && !task.pendingApproval && task.draftChat?.state !== 'editable' ? (
                     <Button
                       disabled={approvingTaskID === (task.taskID || task.id)}
                       onClick={() => approveTask(task)}
@@ -667,20 +679,19 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                       ) : (
                         <Check className="mr-2 h-3.5 w-3.5" />
                       )}
-                      {task.draftChat?.state === 'editable' ? 'Request publish approval' :
-                        !task.latestRun ? 'Approve draft creation' : 'Approve'}
+                      {!task.latestRun ? 'Approve draft creation' : 'Approve'}
                     </Button>
                   ) : null}
-                  {task.pendingApproval ? (
+                  {task.pendingApproval || task.draftChat?.state === 'editable' ? (
                     <div className="grid grid-cols-2 gap-2">
                       <Button
-                        disabled={resolvingApprovalID === task.pendingApproval.id}
+                        disabled={Boolean(resolvingTaskID)}
                         onClick={() => resolveApproval(task, true)}
                         size="sm"
                         type="button"
                         variant="secondary"
                       >
-                        {resolvingApprovalID === task.pendingApproval.id ? (
+                        {resolvingTaskID === task.id ? (
                           <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
                         ) : (
                           <Check className="mr-2 h-3.5 w-3.5" />
@@ -688,7 +699,7 @@ export function AgentPlanClient({ agents, description, payloadSites, title }: Pr
                         {task.draftChat?.state === 'editable' ? 'Publish' : 'Yes'}
                       </Button>
                       <Button
-                        disabled={resolvingApprovalID === task.pendingApproval.id}
+                        disabled={Boolean(resolvingTaskID)}
                         onClick={() => resolveApproval(task, false)}
                         size="sm"
                         type="button"

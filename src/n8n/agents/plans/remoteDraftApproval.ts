@@ -227,7 +227,7 @@ export const resolveRemoteDraftPublishApproval = async ({
     const current = draftRevision ? await readDraftDocument(remote) : undefined
     if (current && draftRevision !== getDraftRevision(current) &&
       draftRevision !== `updatedAt:${current.document.updatedAt}`) {
-      throw new APIError('The draft has changed since approval was requested. Review it and request publish approval again.', 409, null, true)
+      throw new APIError('The draft has changed. Review the latest version before publishing again.', 409, null, true)
     }
     const publishResponse = await publishDraftDocument({
       ...remote,
