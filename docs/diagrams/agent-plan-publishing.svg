@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
+  <title id="title">Agent Plan: from a content idea to a published Payload page</title>
+  <desc id="desc">In NodesUI, Agent Plan sends a task and site schema to an n8n agent. The agent returns proposed content. NodesUI validates and saves a draft directly to the connected Payload site, then publishes after user approval. Profile is one example target. Optional read-only MCP tools let the agent find existing target content and media.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#a7b2bd" stroke-width="1.5"/></marker></defs>
+  <rect width="1200" height="820" rx="22" fill="#10191f"/>
+  <g font-family="'Avenir Next', 'Trebuchet MS', sans-serif">
+  <text x="48" y="48" font-size="14" fill="#c6f36b" letter-spacing="2.5" font-weight="700">NODESUI / AGENT PLAN</text>
+  <text x="48" y="100" font-size="37" fill="#f4f3ec" font-weight="700">One plan. Any connected Payload site.</text>
+  <text x="48" y="134" font-size="20" fill="#a7b2bd" >Turn a content brief into a reviewed, published page with an n8n agent.</text>
+
+  <rect x="48" y="192" width="304" height="278" rx="16" fill="#202d28" stroke="#c6f36b" stroke-width="1.5"/>
+  <text x="72" y="227" font-size="13" fill="#c6f36b" letter-spacing="2" font-weight="700">NODESUI</text>
+  <text x="72" y="275" font-size="34" fill="#f4f3ec" font-weight="700">Agent Plan</text>
+  <text x="72" y="313" font-size="17" fill="#c6f36b" >Your publishing workspace</text>
+  <path d="M72 336 H328" stroke="#415344"/>
+  <text x="72" y="369" font-size="18" fill="#f4f3ec" >Set the brief + target site</text>
+  <text x="72" y="402" font-size="18" fill="#f4f3ec" >Review and refine the draft</text>
+  <text x="72" y="435" font-size="18" fill="#f4f3ec" >Approve publication</text>
+
+  <rect x="448" y="192" width="304" height="278" rx="16" fill="#24272b" stroke="#625149"/>
+  <text x="472" y="227" font-size="13" fill="#ff987e" letter-spacing="2" font-weight="700">EXECUTION</text>
+  <text x="472" y="275" font-size="34" fill="#f4f3ec" font-weight="700">n8n agent</text>
+  <text x="472" y="313" font-size="17" fill="#ff987e" >The content generation workflow</text>
+  <path d="M472 336 H728" stroke="#514a44"/>
+  <text x="472" y="369" font-size="18" fill="#f4f3ec" >Run AI models + tools</text>
+  <text x="472" y="402" font-size="18" fill="#f4f3ec" >Use the target site schema</text>
+  <text x="472" y="435" font-size="18" fill="#f4f3ec" >Return proposed content</text>
+
+  <rect x="848" y="192" width="304" height="278" rx="16" fill="#1c2933" stroke="#416078"/>
+  <text x="872" y="227" font-size="13" fill="#8acbff" letter-spacing="2" font-weight="700">DESTINATION</text>
+  <text x="872" y="275" font-size="32" fill="#f4f3ec" font-weight="700">Payload site</text>
+  <text x="872" y="313" font-size="16" fill="#8acbff" >Profile, or your own Payload site</text>
+  <path d="M872 336 H1128" stroke="#3c5060"/>
+  <text x="872" y="369" font-size="17" fill="#f4f3ec" >Expose schema via companion</text>
+  <text x="872" y="402" font-size="18" fill="#f4f3ec" >Store pages + media</text>
+  <text x="872" y="435" font-size="17" fill="#f4f3ec" >Serve the published content</text>
+
+  <g fill="none" stroke="#41515d" stroke-width="2" marker-end="url(#arrow)">
+  <path d="M352 262 H448" /><path d="M448 340 H352" /><path d="M752 262 H848" stroke-dasharray="5 5"/><path d="M200 470 V558 Q200 574 216 574 H984 Q1000 574 1000 558 V470" /><path d="M260 470 V650 Q260 666 276 666 H1044 Q1060 666 1060 650 V470" />
+  </g>
+  
+  <text x="400" y="237" font-size="13" fill="#a7b2bd" text-anchor="middle">Task +</text>
+  <text x="400" y="253" font-size="13" fill="#a7b2bd" text-anchor="middle">schema</text>
+  <text x="400" y="368" font-size="13" fill="#a7b2bd" text-anchor="middle">Proposed</text>
+  <text x="400" y="384" font-size="13" fill="#a7b2bd" text-anchor="middle">content</text>
+  <text x="800" y="237" font-size="12" fill="#a7b2bd" text-anchor="middle">MCP reads</text>
+  <text x="800" y="288" font-size="12" fill="#a7b2bd" text-anchor="middle">(optional)</text>
+
+  <rect x="365" y="538" width="470" height="66" rx="12" fill="#10191f"/>
+  <text x="600" y="564" font-size="16" fill="#c6f36b" text-anchor="middle" font-weight="700" letter-spacing="1">VALIDATE + SAVE DRAFT</text>
+  <text x="600" y="589" font-size="16" fill="#a7b2bd" text-anchor="middle">NodesUI writes directly to the target Payload API</text>
+  <rect x="365" y="630" width="470" height="66" rx="12" fill="#10191f"/>
+  <text x="600" y="656" font-size="16" fill="#8acbff" text-anchor="middle" font-weight="700" letter-spacing="1">APPROVE → PUBLISH</text>
+  <text x="600" y="681" font-size="16" fill="#a7b2bd" text-anchor="middle">Agent Plan publishes after your approval</text>
+
+  <path d="M48 727 H1152" stroke="#34414a"/>
+  <text x="48" y="760" font-size="14" fill="#c6f36b" letter-spacing="1.3" font-weight="700">IDEA → AGENT → DRAFT → APPROVAL → LIVE</text>
+  <text x="48" y="790" font-size="18" fill="#a7b2bd" >Connect a compatible Payload site with the companion plugin and scoped API credentials.</text>
+  </g></svg>

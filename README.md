@@ -6,6 +6,14 @@ This project works with [transformable-profile](https://github.com/transformable
 
 Built with [Payload CMS](https://payloadcms.com)
 
+## From Agent Plan to published content
+
+NodesUI's **Agent Plan** turns a content brief into published content on a connected Payload site. It invokes an **n8n agent** with the task and target schema, validates the returned content, and saves a draft on the target site. Review and refine the draft in Agent Plan, then approve publication. **Profile** is one example destination; other compatible Payload sites can connect through the companion plugin and scoped API credentials.
+
+![Agent Plan invokes an n8n agent, validates and saves a draft on a connected Payload site such as Profile, then publishes after approval.](docs/diagrams/agent-plan-publishing.gif)
+
+[View the static diagram](docs/diagrams/agent-plan-publishing.svg) · [Reuse this diagram in Profile or another project](docs/diagrams/README.md)
+
 ## Features
 
 - **n8n server inventory** - Track multiple n8n instances with environment, health, API path, sync status, and admin-only API keys.
