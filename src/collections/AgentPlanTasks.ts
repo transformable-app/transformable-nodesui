@@ -23,6 +23,8 @@ export const AgentPlanTasks: CollectionConfig = {
     useAsTitle: 'title',
   },
   fields: [
+    { name: 'creationKey', type: 'text', unique: true, index: true, admin: { hidden: true }, access: { create: () => false, update: () => false } },
+    { name: 'dispatchToken', type: 'text', admin: { hidden: true }, access: { create: () => false, update: () => false } },
     { name: 'plan', type: 'relationship', relationTo: 'agent-plans', required: true, index: true },
     { name: 'createdBy', type: 'relationship', relationTo: 'users', required: true, index: true },
     { name: 'taskID', type: 'text', required: true, index: true },

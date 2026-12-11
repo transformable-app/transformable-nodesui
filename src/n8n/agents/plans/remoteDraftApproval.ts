@@ -60,7 +60,7 @@ const refreshPlanStatusAfterApproval = async ({
             ? 'succeeded'
             : 'queued'
 
-  await req.payload.update({
+  await req.payload.db.updateOne({
     collection: 'agent-plans',
     data: {
       finishedAt: ['succeeded', 'failed', 'cancelled'].includes(status)
@@ -68,8 +68,7 @@ const refreshPlanStatusAfterApproval = async ({
         : undefined,
       status,
     },
-    id: planID,
-    overrideAccess: true,
+    where: { and: [{ id: { equals: planID } }, { status: { not_in: ['paused', 'cancelled'] } }] },
     req,
   })
 }
@@ -78,10 +77,12 @@ export const createRemoteDraftPublishApproval = async ({
   req,
   reviewCurrentDraft = false,
   runID,
+  expectedRevision,
 }: {
   req: PayloadRequest
   reviewCurrentDraft?: boolean
   runID: string
+  expectedRevision?: string
 }) => {
   const run = await req.payload.findByID({
     collection: 'agent-runs',
@@ -112,17 +113,31 @@ export const createRemoteDraftPublishApproval = async ({
       ],
     },
   })
-  if (existingApproval.docs[0]) return existingApproval.docs[0]
+  if (existingApproval.docs[0] && !expectedRevision) return existingApproval.docs[0]
 
   const siteID = getRelationshipID(remoteDraft.payloadSite)
   let draftRevision = getInitialDraftRevision(remoteDraft)
-  if (reviewCurrentDraft && isCreatedPage(remoteDraft) && siteID && remoteDraft.documentID) {
+  if ((reviewCurrentDraft || expectedRevision) && isCreatedPage(remoteDraft) && siteID && remoteDraft.documentID) {
     const site = await req.payload.findByID({
       collection: 'payload-sites', depth: 0, id: siteID, overrideAccess: true, req,
     })
     draftRevision = getDraftRevision(await readDraftDocument({
       collection: 'pages', id: remoteDraft.documentID, site,
     }))
+  }
+  if (expectedRevision && expectedRevision !== draftRevision) {
+    throw new APIError('The reviewed draft revision is stale.', 409)
+  }
+  const pending = existingApproval.docs[0]
+  if (pending) {
+    if (pending.status === 'consuming') throw new APIError('The approval is already in progress.', 409)
+    if (pending.draftRevision === expectedRevision) return pending
+    const expired = await req.payload.db.updateOne({
+      collection: 'agent-approvals', req,
+      where: { and: [{ id: { equals: pending.id } }, { status: { equals: 'pending' } }] },
+      data: { status: 'expired', updatedAt: new Date().toISOString() },
+    })
+    if (!expired) throw new APIError('The approval changed.', 409)
   }
 
   const reviewURL =

@@ -15,6 +15,7 @@ import { AgentArtifacts } from './collections/AgentArtifacts'
 import { AgentEvaluationRuns } from './collections/AgentEvaluationRuns'
 import { AgentMessages } from './collections/AgentMessages'
 import { AgentPlans } from './collections/AgentPlans'
+import { AgentOperations } from './collections/AgentOperations'
 import { AgentPlanTasks } from './collections/AgentPlanTasks'
 import { AgentRuns } from './collections/AgentRuns'
 import { AgentSessions } from './collections/AgentSessions'
@@ -153,6 +154,7 @@ export default buildConfig({
     AgentArtifacts,
     AgentEvaluationRuns,
     AgentPlans,
+    AgentOperations,
     AgentPlanTasks,
     AgentSessions,
     AgentMessages,

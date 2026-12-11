@@ -449,6 +449,7 @@ const ensurePlanSession = async ({
 }
 
 const dispatchPlanTask = async ({
+  dispatchToken,
   agent,
   iteration,
   plan,
@@ -458,6 +459,7 @@ const dispatchPlanTask = async ({
   task,
   tasks,
 }: {
+  dispatchToken: string
   agent: Record<string, unknown>
   iteration: number
   plan: AgentPlan
@@ -493,7 +495,7 @@ const dispatchPlanTask = async ({
     req,
   })
 
-  await req.payload.update({
+  const taskStarted = await req.payload.db.updateOne({
     collection: 'agent-plan-tasks',
     data: {
       attempts,
@@ -502,10 +504,10 @@ const dispatchPlanTask = async ({
       startedAt: task.startedAt ?? startedAt.toISOString(),
       status: 'running',
     },
-    id: task.id,
-    overrideAccess: true,
+    where: { and: [{ id: { equals: task.id } }, { status: { equals: 'running' } }, { dispatchToken: { equals: dispatchToken } }] },
     req,
   })
+  if (!taskStarted) return
 
   try {
     const cmsDraft = isPlainObject(task.expectedOutput) && task.expectedOutput.type === 'cms-draft'
@@ -590,7 +592,7 @@ const dispatchPlanTask = async ({
           ? 'failed'
           : 'succeeded'
 
-    const updatedRun = await req.payload.update({
+    const updatedRun = await req.payload.db.updateOne({
       collection: 'agent-runs',
       data: {
         durationMS: finishedAt.getTime() - startedAt.getTime(),
@@ -601,17 +603,17 @@ const dispatchPlanTask = async ({
         status: runStatus,
         usage: asPayloadJSON(response.usage ? redactValue(response.usage) : undefined),
       },
-      id: run.id,
-      overrideAccess: true,
+      where: { and: [{ id: { equals: run.id } }, { status: { not_equals: 'cancelled' } }] },
       req,
     })
+    if (!updatedRun) return
 
     if (response.status === 'waiting') {
       await createPlanApprovalFromResponse({
         agent,
         req,
         response,
-        runID: String(updatedRun.id),
+        runID: String(run.id),
         server,
         sessionID,
       })
@@ -626,7 +628,7 @@ const dispatchPlanTask = async ({
           runtime: cmsContext?.mcp?.runtime,
           context: agentContext,
           error,
-          initialRunID: String(updatedRun.id),
+          initialRunID: String(run.id),
           iteration,
           plan,
           previousOutput,
@@ -637,7 +639,7 @@ const dispatchPlanTask = async ({
         }),
       req,
       response,
-      runID: String(updatedRun.id),
+      runID: String(run.id),
       taskID: task.id,
     })
   } catch (error) {
@@ -729,22 +731,24 @@ export const runPlanLoop = async ({
     req: agentReq,
   })
 
-  await req.payload.update({
+  const started = await req.payload.db.updateOne({
     collection: 'agent-plans',
     data: {
       lastRunAt: new Date().toISOString(),
       startedAt: plan.startedAt ?? new Date().toISOString(),
       status: 'running',
     },
-    id: plan.id,
-    overrideAccess: true,
+    where: { and: [{ id: { equals: plan.id } }, { status: { not_in: ['paused', 'cancelled', 'succeeded', 'failed', 'timed-out'] } }] },
     req,
   })
+  if (!started) return { dispatched: 0, planID: plan.id }
 
   let dispatched = 0
   let iterations = 0
 
   while (iterations < maxIterations) {
+    const currentPlan = await req.payload.findByID({ collection: 'agent-plans', id: plan.id, depth: 0, overrideAccess: true, req })
+    if (['paused', 'cancelled', 'failed', 'succeeded', 'timed-out'].includes(currentPlan.status)) break
     const tasksResult = await req.payload.find({
       collection: 'agent-plan-tasks',
       depth: 0,
@@ -764,9 +768,30 @@ export const runPlanLoop = async ({
     if (runnableTasks.length === 0) break
 
     for (const task of runnableTasks) {
+      // The plan CAS is the dispatch boundary. Pause/cancel after this claim do not interrupt this task.
+      const token = randomUUID()
+      const dispatchClaim = await req.payload.db.updateOne({ collection: 'agent-plans', req,
+        where: { and: [{ id: { equals: plan.id } }, { status: { equals: 'running' } },
+          { or: [{ dispatchLock: { exists: false } }, { dispatchLock: { equals: null } }] }] },
+        data: { dispatchLock: token },
+      })
+      if (!dispatchClaim) break
+      let taskClaim
+      try {
+        taskClaim = await req.payload.db.updateOne({ collection: 'agent-plan-tasks', req,
+          where: { and: [{ id: { equals: task.id } }, { status: { in: ['pending', 'ready'] } }, { attempts: { equals: task.attempts ?? 0 } }] },
+          data: { status: 'running', dispatchToken: token, updatedAt: new Date().toISOString() },
+        })
+      } finally {
+        await req.payload.db.updateOne({ collection: 'agent-plans', req,
+          where: { and: [{ id: { equals: plan.id } }, { dispatchLock: { equals: token } }] }, data: { dispatchLock: null },
+        })
+      }
+      if (!taskClaim) continue
       dispatched += 1
       iterations += 1
       await dispatchPlanTask({
+        dispatchToken: token,
         agent: agent as unknown as Record<string, unknown>,
         iteration: task.attempts ?? 0,
         plan,

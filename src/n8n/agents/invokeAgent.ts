@@ -504,10 +504,12 @@ const streamExistingRun = (run: {
 }
 
 export const createAgentSession = async ({
+  creationKey,
   draftPlanTask,
   req,
   slug,
 }: {
+  creationKey?: string
   draftPlanTask?: string
   req: AgentRequest
   slug: string
@@ -520,6 +522,7 @@ export const createAgentSession = async ({
     collection: 'agent-sessions',
     data: {
       agent: String(agent.id),
+      creationKey,
       draftPlanTask,
       externalSessionID: randomUUID(),
       lastMessageAt: now,

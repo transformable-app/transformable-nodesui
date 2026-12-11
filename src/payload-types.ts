@@ -80,6 +80,7 @@ export interface Config {
     'agent-artifacts': AgentArtifact;
     'agent-evaluation-runs': AgentEvaluationRun;
     'agent-plans': AgentPlan;
+    'agent-operations': AgentOperation;
     'agent-plan-tasks': AgentPlanTask;
     'agent-sessions': AgentSession;
     'agent-messages': AgentMessage;
@@ -120,6 +121,7 @@ export interface Config {
     'agent-artifacts': AgentArtifactsSelect<false> | AgentArtifactsSelect<true>;
     'agent-evaluation-runs': AgentEvaluationRunsSelect<false> | AgentEvaluationRunsSelect<true>;
     'agent-plans': AgentPlansSelect<false> | AgentPlansSelect<true>;
+    'agent-operations': AgentOperationsSelect<false> | AgentOperationsSelect<true>;
     'agent-plan-tasks': AgentPlanTasksSelect<false> | AgentPlanTasksSelect<true>;
     'agent-sessions': AgentSessionsSelect<false> | AgentSessionsSelect<true>;
     'agent-messages': AgentMessagesSelect<false> | AgentMessagesSelect<true>;
@@ -168,6 +170,8 @@ export interface Config {
       'agent-run-reconciliation': TaskAgentRunReconciliation;
       'agent-retention': TaskAgentRetention;
       'operations-monitor': TaskOperationsMonitor;
+      'mobile-agent-operation': TaskMobileAgentOperation;
+      'mobile-agent-operation-recovery': TaskMobileAgentOperationRecovery;
       schedulePublish: TaskSchedulePublish;
       inline: {
         input: unknown;
@@ -1183,6 +1187,7 @@ export interface AgentRun {
  */
 export interface AgentSession {
   id: string;
+  creationKey?: string | null;
   title?: string | null;
   agent: string | Agent;
   draftPlanTask?: (string | null) | AgentPlanTask;
@@ -1210,6 +1215,8 @@ export interface AgentSession {
  */
 export interface AgentPlanTask {
   id: string;
+  creationKey?: string | null;
+  dispatchToken?: string | null;
   plan: string | AgentPlan;
   createdBy: string | User;
   taskID: string;
@@ -1289,6 +1296,10 @@ export interface AgentPlanTask {
  */
 export interface AgentPlan {
   id: string;
+  creationKey?: string | null;
+  mobileMutationLock?: string | null;
+  dispatchLock?: string | null;
+  lastControlOperation?: string | null;
   title: string;
   objective: string;
   slug: string;
@@ -1364,6 +1375,16 @@ export interface AgentPlan {
  */
 export interface User {
   id: string;
+  /**
+   * Explicit mobile Agent Plan grants. Administrators have all permissions.
+   */
+  mobileAgentPlans?: {
+    read?: boolean | null;
+    create?: boolean | null;
+    control?: boolean | null;
+    edit?: boolean | null;
+    resolve?: boolean | null;
+  };
   name?: string | null;
   /**
    * Assign one or more roles to this user.
@@ -1543,6 +1564,52 @@ export interface AgentEvaluationRun {
     | null;
   summary?: string | null;
   n8nExecutionID?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "agent-operations".
+ */
+export interface AgentOperation {
+  id: string;
+  owner: string | User;
+  scopeKey: string;
+  idempotencyKey: string;
+  payloadHash: string;
+  kind: 'create' | 'pause' | 'resume' | 'cancel' | 'approve' | 'publish' | 'reject' | 'draft-session' | 'message';
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'unknown';
+  planID?: string | null;
+  taskID?: string | null;
+  sessionID?: string | null;
+  input:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  result?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  error?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  claimedAt?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1836,6 +1903,8 @@ export interface PayloadJob {
           | 'agent-run-reconciliation'
           | 'agent-retention'
           | 'operations-monitor'
+          | 'mobile-agent-operation'
+          | 'mobile-agent-operation-recovery'
           | 'schedulePublish';
         taskID: string;
         input?:
@@ -1876,6 +1945,8 @@ export interface PayloadJob {
         | 'agent-run-reconciliation'
         | 'agent-retention'
         | 'operations-monitor'
+        | 'mobile-agent-operation'
+        | 'mobile-agent-operation-recovery'
         | 'schedulePublish'
       )
     | null;
@@ -1952,6 +2023,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'agent-plans';
         value: string | AgentPlan;
+      } | null)
+    | ({
+        relationTo: 'agent-operations';
+        value: string | AgentOperation;
       } | null)
     | ({
         relationTo: 'agent-plan-tasks';
@@ -2558,6 +2633,10 @@ export interface AgentEvaluationRunsSelect<T extends boolean = true> {
  * via the `definition` "agent-plans_select".
  */
 export interface AgentPlansSelect<T extends boolean = true> {
+  creationKey?: T;
+  mobileMutationLock?: T;
+  dispatchLock?: T;
+  lastControlOperation?: T;
   title?: T;
   objective?: T;
   slug?: T;
@@ -2595,9 +2674,32 @@ export interface AgentPlansSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "agent-operations_select".
+ */
+export interface AgentOperationsSelect<T extends boolean = true> {
+  owner?: T;
+  scopeKey?: T;
+  idempotencyKey?: T;
+  payloadHash?: T;
+  kind?: T;
+  status?: T;
+  planID?: T;
+  taskID?: T;
+  sessionID?: T;
+  input?: T;
+  result?: T;
+  error?: T;
+  claimedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "agent-plan-tasks_select".
  */
 export interface AgentPlanTasksSelect<T extends boolean = true> {
+  creationKey?: T;
+  dispatchToken?: T;
   plan?: T;
   createdBy?: T;
   taskID?: T;
@@ -2639,6 +2741,7 @@ export interface AgentPlanTasksSelect<T extends boolean = true> {
  * via the `definition` "agent-sessions_select".
  */
 export interface AgentSessionsSelect<T extends boolean = true> {
+  creationKey?: T;
   title?: T;
   agent?: T;
   draftPlanTask?: T;
@@ -2764,6 +2867,15 @@ export interface RolesSelect<T extends boolean = true> {
  * via the `definition` "users_select".
  */
 export interface UsersSelect<T extends boolean = true> {
+  mobileAgentPlans?:
+    | T
+    | {
+        read?: T;
+        create?: T;
+        control?: T;
+        edit?: T;
+        resolve?: T;
+      };
   name?: T;
   roles?: T;
   roleNames?: T;
@@ -3503,6 +3615,29 @@ export interface TaskOperationsMonitor {
     stale?: number | null;
     failedJobs?: number | null;
     stalledJobs?: number | null;
+  };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskMobile-agent-operation".
+ */
+export interface TaskMobileAgentOperation {
+  input: {
+    operationID: string;
+  };
+  output: {
+    accepted?: boolean | null;
+  };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskMobile-agent-operation-recovery".
+ */
+export interface TaskMobileAgentOperationRecovery {
+  input?: unknown;
+  output: {
+    processed?: number | null;
+    recovered?: number | null;
   };
 }
 /**

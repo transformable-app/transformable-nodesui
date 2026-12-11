@@ -25,6 +25,7 @@ const mockedCreateRemoteDraftPublishApproval = vi.mocked(createRemoteDraftPublis
 
 const makeReq = () => ({
   payload: {
+    db: { updateOne: vi.fn(async (args: Record<string, unknown>) => ({ id: 'task-1', plan: 'plan-1', ...(args.data as object) })) },
     find: vi.fn(async () => ({ docs: [{ status: 'succeeded' }] })),
     findByID: vi.fn(async () => ({
       expectedOutput: { type: 'cms-draft' },
@@ -75,7 +76,7 @@ describe('cms-draft finalization', () => {
       req,
       runID: 'run-1',
     })
-    expect(req.payload.update).toHaveBeenCalledWith(
+    expect(req.payload.db.updateOne).toHaveBeenCalledWith(
       expect.objectContaining({
         collection: 'agent-plan-tasks',
         data: expect.objectContaining({
@@ -85,7 +86,7 @@ describe('cms-draft finalization', () => {
           outputSummary: redactedOutput,
           status: 'needs-approval',
         }),
-        id: 'task-1',
+        where: expect.objectContaining({ and: expect.arrayContaining([{ id: { equals: 'task-1' } }]) }),
       }),
     )
   })
@@ -110,7 +111,7 @@ describe('cms-draft finalization', () => {
       req,
       runID: 'run-1',
     })
-    expect(req.payload.update).toHaveBeenCalledWith(
+    expect(req.payload.db.updateOne).toHaveBeenCalledWith(
       expect.objectContaining({
         collection: 'agent-plan-tasks',
         data: expect.objectContaining({
@@ -119,7 +120,7 @@ describe('cms-draft finalization', () => {
             'CMS draft write failed on attempt 1 of 3: Payload site write-back is not enabled.',
           status: 'failed',
         }),
-        id: 'task-1',
+        where: expect.objectContaining({ and: expect.arrayContaining([{ id: { equals: 'task-1' } }]) }),
       }),
     )
   })

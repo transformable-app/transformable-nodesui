@@ -29,6 +29,7 @@ export const AgentSessions: CollectionConfig = {
     useAsTitle: 'title',
   },
   fields: [
+    { name: 'creationKey', type: 'text', unique: true, index: true, admin: { hidden: true }, access: { create: () => false, update: () => false } },
     { name: 'title', type: 'text', defaultValue: 'New session' },
     { name: 'agent', type: 'relationship', relationTo: 'agents', required: true, index: true },
     {

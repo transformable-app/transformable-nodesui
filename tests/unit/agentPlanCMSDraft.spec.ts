@@ -56,6 +56,7 @@ const setup = (connected: boolean, outputType = 'cms-draft', instructions = 'Add
   const update = vi.fn(async ({ id }: { id: string }) => ({ id }))
   const req = {
     payload: {
+      db: { updateOne: vi.fn(async () => ({ id: 'claim' })) },
       create: vi.fn(async () => ({ id: 'run-1' })),
       find: vi.fn(async () => ({ docs: [task] })),
       findByID: vi.fn(async ({ collection }: { collection: string }) => {

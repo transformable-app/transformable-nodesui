@@ -29,6 +29,10 @@ export const AgentPlans: CollectionConfig = {
     useAsTitle: 'title',
   },
   fields: [
+    { name: 'creationKey', type: 'text', unique: true, index: true, admin: { hidden: true }, access: { create: () => false, update: () => false } },
+    { name: 'mobileMutationLock', type: 'text', admin: { hidden: true }, access: { create: () => false, update: () => false } },
+    { name: 'dispatchLock', type: 'text', admin: { hidden: true }, access: { create: () => false, update: () => false } },
+    { name: 'lastControlOperation', type: 'text', admin: { hidden: true }, access: { create: () => false, update: () => false } },
     { name: 'title', type: 'text', required: true },
     { name: 'objective', type: 'textarea', required: true },
     { name: 'slug', type: 'text', required: true, unique: true, index: true },

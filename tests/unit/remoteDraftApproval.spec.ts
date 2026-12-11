@@ -62,6 +62,7 @@ describe('remote draft publish approvals', () => {
     const updated: Array<Record<string, unknown>> = []
     const req = {
       payload: {
+        db: { updateOne: vi.fn(async () => ({ id: 'plan-1' })) },
         create: vi.fn(async (args: Record<string, unknown>) => {
           created.push(args)
           return args.data

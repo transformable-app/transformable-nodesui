@@ -175,10 +175,12 @@ export const readDraftDocument = async ({
   collection,
   id,
   site,
+  allowPublished = false,
 }: {
   collection: string
   id: string
   site: PayloadSiteConfig
+  allowPublished?: boolean
 }) => {
   const endpoint = buildPayloadSiteEndpoint({
     baseURL: site.baseURL,
@@ -186,6 +188,7 @@ export const readDraftDocument = async ({
   })
   const response = await fetch(endpoint, {
     cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
     headers: {
       accept: 'application/json',
       authorization: getPayloadAPIKeyAuthHeader(site),
@@ -202,7 +205,7 @@ export const readDraftDocument = async ({
   if (!document || typeof document !== 'object' || Array.isArray(document) || !('id' in document) || String(document.id) !== id) {
     throw new APIError('The remote draft response did not match the saved page.', 502)
   }
-  if (!('_status' in document) || document._status !== 'draft') {
+  if (!('_status' in document) || (document._status !== 'draft' && !(allowPublished && document._status === 'published'))) {
     throw new APIError('This page is no longer a draft.', 409)
   }
   const etag = response.headers.get('etag')
@@ -239,6 +242,7 @@ export const publishDraftDocument = async ({
 
   const response = await fetch(endpoint, {
     body: JSON.stringify({ _status: 'published' }),
+    signal: AbortSignal.timeout(30000),
     headers: {
       accept: 'application/json',
       authorization: getPayloadAPIKeyAuthHeader(site),

@@ -5,6 +5,7 @@ import { agentRetentionTask } from './agentRetention'
 import { n8nSyncTask } from './n8nSync'
 import { operationsMonitorTask } from './operationsMonitor'
 import { recoverStuckJobs } from './recoverStuckJobs'
+import { mobileAgentOperationTask, mobileAgentOperationRecoveryTask } from './mobileAgentOperation'
 
 type JobSchedule = NonNullable<TaskConfig['schedule']>[number]
 
@@ -13,6 +14,8 @@ export const tasks = [
   agentRunReconciliationTask,
   agentRetentionTask,
   operationsMonitorTask,
+  mobileAgentOperationTask,
+  mobileAgentOperationRecoveryTask,
 ].map((task) => ({
   ...task,
   schedule: task.schedule?.map((schedule): JobSchedule => ({

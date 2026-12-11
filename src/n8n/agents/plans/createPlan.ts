@@ -10,6 +10,7 @@ type CreateAgentPlanArgs = {
   input: unknown
   req: PayloadRequest
   start?: boolean
+  creationKey?: string
 }
 
 const asPayloadJSON = (value: unknown) =>
@@ -55,7 +56,7 @@ const toSlug = (value: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 80) || 'agent-plan'
 
-export const createAgentPlan = async ({ input, req, start = false }: CreateAgentPlanArgs) => {
+export const createAgentPlan = async ({ input, req, start = false, creationKey }: CreateAgentPlanArgs) => {
   if (!req.user) throw new AgentHarnessError('auth', 'Unauthorized.', 401)
 
   const reference = getPlanAgentReference(input)
@@ -68,10 +69,15 @@ export const createAgentPlan = async ({ input, req, start = false }: CreateAgent
   if (!agent) throw new AgentHarnessError('not-found', 'Agent not found or not available.', 404)
   const agentID = String(agent.id)
   const now = new Date().toISOString()
-  const plan = await req.payload.create({
+  const existing = creationKey ? (await req.payload.find({
+    collection: 'agent-plans', depth: 0, limit: 1, overrideAccess: true, req,
+    where: { creationKey: { equals: creationKey } },
+  })).docs[0] : undefined
+  const plan = existing ?? await req.payload.create({
     collection: 'agent-plans',
     data: {
       agent: agentID,
+      creationKey,
       approvalPolicy: validation.plan.approvalPolicy,
       createdBy: req.user.id,
       limits: validation.plan.limits,
@@ -90,15 +96,27 @@ export const createAgentPlan = async ({ input, req, start = false }: CreateAgent
     },
     overrideAccess: true,
     req,
+  }).catch(async (error) => {
+    if (creationKey) {
+      const raced = (await req.payload.find({ collection: 'agent-plans', depth: 0, limit: 1, overrideAccess: true, req, where: { creationKey: { equals: creationKey } } })).docs[0]
+      if (raced) return raced
+    }
+    throw error
   })
 
   const tasks = []
   for (const task of validation.plan.tasks) {
+    const taskCreationKey = creationKey ? `${creationKey}:${task.id}` : undefined
+    const existingTask = taskCreationKey ? (await req.payload.find({
+      collection: 'agent-plan-tasks', depth: 0, limit: 1, overrideAccess: true, req,
+      where: { creationKey: { equals: taskCreationKey } },
+    })).docs[0] : undefined
     tasks.push(
-      await req.payload.create({
+      existingTask ?? await req.payload.create({
         collection: 'agent-plan-tasks',
         data: {
           dependsOn: task.dependsOn.map((dependencyID) => ({ taskID: dependencyID })),
+          creationKey: taskCreationKey,
           expectedOutput: asPayloadJSON(task.expectedOutput),
           outputBinding: asPayloadJSON(validation.taskOutputBindings.get(task.id)),
           createdBy: req.user.id,
@@ -116,6 +134,12 @@ export const createAgentPlan = async ({ input, req, start = false }: CreateAgent
         },
         overrideAccess: true,
         req,
+      }).catch(async (error) => {
+        if (taskCreationKey) {
+          const raced = (await req.payload.find({ collection: 'agent-plan-tasks', depth: 0, limit: 1, overrideAccess: true, req, where: { creationKey: { equals: taskCreationKey } } })).docs[0]
+          if (raced) return raced
+        }
+        throw error
       }),
     )
   }

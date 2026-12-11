@@ -67,16 +67,24 @@ export const refreshPlanStatus = async ({
     ? new Date().toISOString()
     : undefined
 
-  return req.payload.update({
+  const refreshed = await req.payload.db.updateOne({
     collection: 'agent-plans',
     data: {
       finishedAt,
       status,
     },
-    id: planID,
-    overrideAccess: true,
+    where: { and: [{ id: { equals: planID } }, { status: { not_in: ['paused', 'cancelled'] } }] },
     req,
   })
+  return refreshed ?? req.payload.findByID({ collection: 'agent-plans', id: planID, depth: 0, overrideAccess: true, req })
+}
+
+const canFinalize = async (req: PayloadRequest, task: { status: string; plan: unknown }) => {
+  if (task.status === 'cancelled') return false
+  const planID = getRelationshipID((task as unknown as { plan?: unknown }).plan)
+  if (!planID) return true
+  const plan = await req.payload.findByID({ collection: 'agent-plans', id: planID, depth: 0, overrideAccess: true, req })
+  return plan.status !== 'cancelled'
 }
 
 export const finalizePlanTask = async ({
@@ -102,6 +110,7 @@ export const finalizePlanTask = async ({
     overrideAccess: true,
     req,
   })
+  if (!await canFinalize(req, existingTask)) return existingTask
   let cmsDraftError: string | undefined
   let cmsDraftWriteSucceeded = false
   let activeRunID = runID
@@ -110,6 +119,8 @@ export const finalizePlanTask = async ({
 
   if (status === 'succeeded' && getExpectedOutputType(existingTask.expectedOutput) === 'cms-draft') {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const current = await req.payload.findByID({ collection: 'agent-plan-tasks', id: taskID, depth: 0, overrideAccess: true, req })
+      if (!await canFinalize(req, current)) return current
       try {
         await writeCMSDraftFromTaskOutput({
           outputBinding: existingTask.outputBinding,
@@ -166,7 +177,7 @@ export const finalizePlanTask = async ({
     : cmsDraftWriteSucceeded
       ? 'needs-approval'
       : getTaskStatusForResponse(activeResponse)
-  const task = await req.payload.update({
+  const task = await req.payload.db.updateOne({
     collection: 'agent-plan-tasks',
     data: {
       errorCode: cmsDraftError ? 'workflow-error' : activeResponse.status === 'failed' ? 'workflow-error' : undefined,
@@ -179,12 +190,12 @@ export const finalizePlanTask = async ({
       ),
       status: finalStatus,
     },
-    id: taskID,
-    overrideAccess: true,
+    where: { and: [{ id: { equals: taskID } }, { status: { not_equals: 'cancelled' } }] },
     req,
   })
+  if (!task) return existingTask
 
-  const planID = getRelationshipID(task.plan)
+  const planID = getRelationshipID((task as unknown as { plan?: unknown }).plan)
   if (planID) await refreshPlanStatus({ planID, req })
 
   return task
@@ -203,7 +214,7 @@ export const failPlanTask = async ({
   runID?: string
   taskID: string
 }) => {
-  const task = await req.payload.update({
+  const task = await req.payload.db.updateOne({
     collection: 'agent-plan-tasks',
     data: {
       errorCode,
@@ -212,12 +223,12 @@ export const failPlanTask = async ({
       latestRun: runID,
       status: 'failed',
     },
-    id: taskID,
-    overrideAccess: true,
+    where: { and: [{ id: { equals: taskID } }, { status: { not_equals: 'cancelled' } }] },
     req,
   })
+  if (!task) return null
 
-  const planID = getRelationshipID(task.plan)
+  const planID = getRelationshipID((task as unknown as { plan?: unknown }).plan)
   if (planID) await refreshPlanStatus({ planID, req })
 
   return task
@@ -244,6 +255,7 @@ export const finalizePlanTaskFromRun = async ({
     id: taskID,
     overrideAccess: true,
   })
+  if (!await canFinalize(req as PayloadRequest, existingTask)) return existingTask
 
   const outputValue = response.data ?? response.content
   let cmsDraftError: string | undefined
@@ -281,7 +293,7 @@ export const finalizePlanTaskFromRun = async ({
       ? 'needs-approval'
       : getTaskStatusForResponse(response)
 
-  const task = await req.payload.update({
+  const task = await req.payload.db.updateOne({
     collection: 'agent-plan-tasks',
     data: {
       errorCode: cmsDraftError ? 'workflow-error' : response.status === 'failed' ? 'workflow-error' : undefined,
@@ -295,11 +307,11 @@ export const finalizePlanTaskFromRun = async ({
       ),
       status,
     },
-    id: taskID,
-    overrideAccess: true,
+    where: { and: [{ id: { equals: taskID } }, { status: { not_equals: 'cancelled' } }] },
   })
+  if (!task) return existingTask
 
-  const planID = getRelationshipID(run.plan) ?? getRelationshipID(task.plan)
+  const planID = getRelationshipID(run.plan) ?? getRelationshipID((task as unknown as { plan?: unknown }).plan)
   if (planID) await refreshPlanStatus({ planID, req: req as PayloadRequest })
 
   return task

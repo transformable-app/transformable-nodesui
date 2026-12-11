@@ -156,7 +156,7 @@ describe('agent plan validation', () => {
     if (!result.ok) return
     expect(result.plan.outputBinding).toMatchObject(saved)
     expect(result.plan.tasks[0].outputBinding).toMatchObject(saved)
-    expect(result.taskOutputBindings.get('draft')).toBeUndefined()
+    expect(result.taskOutputBindings.get('draft')).toMatchObject(saved)
     expect(result.taskOutputBindings.get('override')).toMatchObject(override)
   })
 

@@ -13,6 +13,8 @@ import { Executions } from '@/collections/Executions'
 import { Servers } from '@/collections/Servers'
 import { Workflows } from '@/collections/Workflows'
 import type { Execution, Server, Workflow } from '@/payload-types'
+import { mobileAgentPlanEndpoints } from './mobileAgentPlans'
+import { getPlanPermissions } from '@/mobile/agentPlans'
 
 type MobileRequest = PayloadRequest & { user: NonNullable<PayloadRequest['user']> }
 type Relation = string | { id?: string; name?: string; status?: string } | null | undefined
@@ -128,7 +130,7 @@ const readBody = async (req: PayloadRequest) => {
 const mobileConfig: Endpoint = {
   path: '/mobile/config',
   method: 'get',
-  handler: async (req) =>
+  handler: async (_req) =>
     Response.json({
       apiVersion: 1,
       product: 'nodesui',
@@ -140,6 +142,7 @@ const mobileConfig: Endpoint = {
         'agents',
         'incidents',
         'agent-commands',
+        'agent-plans-v1',
       ],
     }),
 }
@@ -167,6 +170,7 @@ const mobileMe: Endpoint = {
         agents: agentAccess,
         incidents: Boolean(incidentAccess),
         agentCommands: false,
+        agentPlans: (await getPlanPermissions(mobileReq)).permissions,
         administerServers: checkRole(['Admin'], user),
       },
     })
@@ -750,6 +754,7 @@ const mobileDeviceDelete: Endpoint = {
 }
 
 export const mobileEndpoints: Endpoint[] = [
+  ...mobileAgentPlanEndpoints,
   mobileConfig,
   mobileMe,
   mobileDashboard,

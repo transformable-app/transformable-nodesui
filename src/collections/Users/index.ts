@@ -111,6 +111,18 @@ export const Users: CollectionConfig = {
   },
   fields: [
     {
+      name: 'mobileAgentPlans',
+      type: 'group',
+      access: {
+        create: ({ req }) => checkRole(['Admin'], req.user),
+        update: ({ req }) => checkRole(['Admin'], req.user),
+      },
+      fields: ['read', 'create', 'control', 'edit', 'resolve'].map((name) => ({
+        name, type: 'checkbox' as const, defaultValue: false,
+      })),
+      admin: { description: 'Explicit mobile Agent Plan grants. Administrators have all permissions.' },
+    },
+    {
       name: 'name',
       type: 'text',
     },
@@ -120,6 +132,10 @@ export const Users: CollectionConfig = {
       relationTo: 'roles',
       hasMany: true,
       saveToJWT: true,
+      access: {
+        create: ({ req }) => checkRole(['Admin'], req.user),
+        update: ({ req }) => checkRole(['Admin'], req.user),
+      },
       admin: {
         description: 'Assign one or more roles to this user.',
         condition: (_, __, { user }) => Boolean(user),
@@ -130,6 +146,10 @@ export const Users: CollectionConfig = {
       type: 'text',
       hasMany: true,
       saveToJWT: true,
+      access: {
+        create: ({ req }) => checkRole(['Admin'], req.user),
+        update: ({ req }) => checkRole(['Admin'], req.user),
+      },
       admin: {
         hidden: true,
         readOnly: true,

@@ -7,7 +7,6 @@ import {
   AGENT_PLAN_MODES,
   AGENT_PLAN_TASK_OUTPUT_TYPES,
   AGENT_PLAN_TASK_RISK_LEVELS,
-  type AgentPlanInput,
   type AgentPlanMode,
   type AgentPlanOutputBinding,
   type AgentPlanTaskInput,
@@ -455,7 +454,7 @@ export const validateAgentPlanInput = (
   return {
     ok: true,
     plan: normalizedPlan,
-    taskOutputBindings: new Map(tasks.map(({ id, outputBinding }) => [id, outputBinding])),
+    taskOutputBindings: new Map(normalizedPlan.tasks.map(({ id, outputBinding }) => [id, outputBinding])),
     redactedPlan: redactValue(normalizedPlan) as NormalizedAgentPlanInput,
   }
 }
