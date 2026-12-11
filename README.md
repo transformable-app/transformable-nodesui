@@ -2,6 +2,8 @@
 
 Dashboard-focused Payload CMS app for monitoring n8n instances. It stores synced server, workflow, execution, credential, and data table metadata in Payload, then renders configurable dashboard pages with filters, pagination, chat embeds, and forms.
 
+This project works with [transformable-profile](https://github.com/transformable-app/transformable-profile).
+
 Built with [Payload CMS](https://payloadcms.com)
 
 ## Features
