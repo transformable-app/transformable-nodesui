@@ -37,7 +37,7 @@ overrides:
   '@babel/core': '>=7.29.6 <8'
   '@opentelemetry/core': '>=2.8.0'
   eslint>ajv: '>=6.14.0 <7'
-  minimatch: '11.0.8'
+  minimatch: '11.0.12'
   undici: '7.30.1'
   flatted: '>=3.4.2'
   picomatch: '>=4.0.4'
@@ -62,7 +62,8 @@ overrides:
   immutable: '>=5.1.8'
   lodash: '>=4.18.0'
   serialize-javascript: '>=7.0.5'
-  mongoose: '8.24.10'
+  # MongoDB 7.9 fixes SRV validation, timeout reply reuse, and OIDC host validation.
+  mongoose: '9.13.4'
   postcss: '8.5.34'
   sharp: '0.35.6'
   fast-xml-builder: '>=1.1.7'
