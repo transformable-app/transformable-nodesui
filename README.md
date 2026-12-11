@@ -12,7 +12,7 @@ NodesUI's **Agent Plan** turns a content brief into published content on a conne
 
 ![Agent Plan invokes an n8n agent, validates and saves a draft on a connected Payload site such as Profile, then publishes after approval.](docs/diagrams/agent-plan-publishing.gif)
 
-[View the static diagram](docs/diagrams/agent-plan-publishing.svg) · [Reuse this diagram in Profile or another project](docs/diagrams/README.md)
+[View the static diagram](docs/diagrams/agent-plan-publishing.svg)
 
 ## Features
 
