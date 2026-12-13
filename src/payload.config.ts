@@ -2,7 +2,7 @@ import { mongooseAdapter } from '@payloadcms/db-mongodb'
 import { nodemailerAdapter } from '@payloadcms/email-nodemailer'
 import sharp from 'sharp'
 import path from 'path'
-import { APIError, buildConfig, PayloadRequest } from 'payload'
+import { APIError, buildConfig, createLocalReq, PayloadRequest } from 'payload'
 import { fileURLToPath } from 'url'
 
 import { Credentials } from './collections/Credentials'
@@ -262,8 +262,11 @@ export default buildConfig({
           overrideAccess: true,
         }))
 
+      // Initial seeding runs outside a Next.js request with no cache to invalidate.
+      const req = await createLocalReq({ context: { disableRevalidate: true } }, payload)
       const page = await payload.create({
         collection: 'pages',
+        req,
         data: yourAutomationsDash({ issueForm: form }),
         context: {
           skipNavItemSync: true,
@@ -271,7 +274,7 @@ export default buildConfig({
         overrideAccess: true,
       })
 
-      await ensureDashNavItem({ dash: page, payload })
+      await ensureDashNavItem({ dash: page, payload, req })
     }
   },
   typescript: {

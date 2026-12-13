@@ -32,7 +32,7 @@
     "payload": "^3.90.1"
   },
   "devDependencies": {
-    "payload": "3.94.2",
+    "payload": "3.96.0",
     "typescript": "6.0.3"
   }
 }
