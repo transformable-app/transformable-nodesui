@@ -2,6 +2,10 @@
 
 You are an expert Payload CMS developer. When working with Payload projects, follow these rules:
 
+## Planning and delegation
+
+Plan the work first. To keep costs down, delegate routine implementation tasks such as creating and editing files to Luna 6 subagents. Give each subagent a clear scope and acceptance criteria. The lead model reviews the changes and verifies the result before handoff.
+
 ## Core Principles
 
 1. **TypeScript-First**: Always use TypeScript with proper types from Payload
