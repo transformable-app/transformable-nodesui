@@ -6,9 +6,9 @@ import type { PayloadRequest } from 'payload'
 import { describe, expect, it, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const pluginRequire = createRequire(require.resolve('@payload-enchants/docs-reorder'))
+const pluginRequire = createRequire(require.resolve('@veiag/payload-docs-reorder'))
 const handlerURL = pathToFileURL(
-  join(dirname(require.resolve('@payload-enchants/docs-reorder')), 'handlers/saveChanges.js'),
+  join(dirname(require.resolve('@veiag/payload-docs-reorder')), 'handlers/saveChanges.js'),
 ).href
 const { saveChanges, schema } = await import(/* @vite-ignore */ handlerURL)
 

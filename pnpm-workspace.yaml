@@ -22,8 +22,6 @@ patchedDependencies:
   '@payloadcms/graphql@3.97.0': patches/@payloadcms__graphql@3.97.0.patch
   # Adapt copyfiles to the glob promise API.
   copyfiles@2.4.1: patches/copyfiles@2.4.1.patch
-  # Preserve structured validation errors with the security override to Zod 4.
-  '@payload-enchants/docs-reorder@1.2.2': patches/@payload-enchants__docs-reorder@1.2.2.patch
   # GHSA-vfj7-8cjw-p6xm: fixed nesting/traversal cap; remove after an official fix is verified.
   braces@3.0.3: patches/braces@3.0.3.patch
 
@@ -69,7 +67,7 @@ overrides:
   fast-xml-builder: '>=1.1.7'
   vite: '7.3.7'
   happy-dom: '21.0.4'
-  # Cover every dependency path; docs-reorder's Zod 4 compatibility patch is above.
+  # Cover every dependency path.
   zod: '4.6.6'
 
 minimumReleaseAgeExclude:
